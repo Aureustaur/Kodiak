@@ -139,6 +139,13 @@ dialog .field select{padding-right:28px}
 .detail-kv .k{font-size:.74rem;color:var(--muted);text-transform:uppercase;letter-spacing:.03em}
 .detail-kv .v{font-size:.92rem;font-weight:600;margin-top:2px;word-break:break-word}
 .detail-text-box{background:var(--surface-2);border:1px solid var(--border);border-radius:8px;padding:10px 12px;margin-bottom:10px;white-space:pre-wrap;font-size:.88rem;line-height:1.45}
+.export-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px;margin:10px 0}
+.export-card{background:var(--surface-2);border:1px solid var(--border);border-radius:8px;padding:12px;display:flex;flex-direction:column;gap:8px}
+.export-card h4{margin:0;font-size:.98rem;color:#fff;display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}
+.export-card p{margin:0;font-size:.82rem;color:var(--muted);line-height:1.4;flex:1}
+.export-actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}
+.export-local-box{margin-top:12px;padding:11px 12px;background:var(--surface-2);border:1px solid var(--border);border-radius:8px;font-size:.83rem;color:var(--muted)}
+.export-local-box strong{color:var(--text)}
 </style>
 </head>
 <body>
@@ -157,7 +164,7 @@ dialog .field select{padding-right:28px}
     <span class="pill warn" id="statLow">Low Stock: <b>-</b></span>
     <a class="btn" id="wikiHomeLink" href="#">Project Explorer</a>
     <button type="button" id="checkUpdateBtn" onclick="openUpdateCheck(true)">Updates</button>
-    <button type="button" onclick="triggerExport()">Sync Markdown</button>
+    <button type="button" onclick="openExportModal()">Export / Download</button>
   </div>
 </header>
 
@@ -171,7 +178,7 @@ dialog .field select{padding-right:28px}
     </div>
     <div style="display:flex;gap:8px;align-items:center">
       <button type="button" id="embedUpdateBtn" onclick="openUpdateCheck(true)">Updates</button>
-      <button type="button" onclick="triggerExport()">Sync Markdown</button>
+      <button type="button" onclick="openExportModal()">Export / Download</button>
       <a class="btn" id="embedOpenFullLink" href="/" target="_blank" rel="noopener">Open Fullscreen</a>
     </div>
   </div>
@@ -237,6 +244,7 @@ dialog .field select{padding-right:28px}
         <label style="display:flex;align-items:center;gap:5px;font-size:.84rem">
           <input type="checkbox" id="invLowOnly" onchange="onFilterChanged()" /> Low Stock Only
         </label>
+        <button type="button" onclick="openExportModal()" title="Download inventory sheet (Markdown, CSV, JSON)">Download Sheet</button>
         <button type="button" class="btn-primary" onclick="openPartModal(null)">+ Add Part</button>
       </div>
       <div style="overflow-x:auto">
@@ -630,6 +638,60 @@ dialog .field select{padding-right:28px}
   </div>
 </dialog>
 
+<!-- EXPORT & DOWNLOAD MODAL -->
+<dialog id="exportDialog" style="max-width:680px">
+  <div class="dialog-header">
+    <h3>Export &amp; Download Inventory</h3>
+    <button type="button" class="btn-sm" onclick="document.getElementById('exportDialog').close()" aria-label="Close">Close</button>
+  </div>
+  <div class="dialog-body">
+    <p style="margin:0 0 10px;font-size:.88rem;color:var(--muted)">
+      Download a single inventory file directly in your browser to upload to Gemini, open in a spreadsheet, or back up your workshop data.
+    </p>
+    <label style="display:flex;align-items:center;gap:8px;font-size:.86rem;margin-bottom:8px;cursor:pointer">
+      <input type="checkbox" id="exportFilteredOnly" />
+      <span>Only export currently filtered inventory (<span id="exportScopeHint">All parts</span>)</span>
+    </label>
+    <div class="export-grid">
+      <div class="export-card">
+        <h4>Markdown Sheet <span class="badge badge-ok">Best for Gemini</span></h4>
+        <p>Single self-contained <code>.md</code> file with all parts, specs, bins, suppliers, notes, and BOMs.</p>
+        <div class="export-actions">
+          <button type="button" class="btn-primary btn-sm" onclick="downloadExport('md')">Download .md</button>
+          <button type="button" class="btn-sm" onclick="copyExport('md')">Copy Markdown</button>
+        </div>
+      </div>
+      <div class="export-card">
+        <h4>Spreadsheet <span class="badge">Excel / Sheets</span></h4>
+        <p>Flat <code>.csv</code> table of every part column ready for Excel, Google Sheets, or Gemini upload.</p>
+        <div class="export-actions">
+          <button type="button" class="btn-primary btn-sm" onclick="downloadExport('csv')">Download .csv</button>
+        </div>
+      </div>
+      <div class="export-card">
+        <h4>JSON Snapshot <span class="badge">Backup</span></h4>
+        <p>Full machine-readable <code>.json</code> snapshot of parts, locations, suppliers, and BOMs.</p>
+        <div class="export-actions">
+          <button type="button" class="btn-primary btn-sm" onclick="downloadExport('json')">Download .json</button>
+        </div>
+      </div>
+    </div>
+    <div class="export-local-box">
+      <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px">
+        <div>
+          <strong>Local Wiki &amp; Folder Sync</strong> (previously &ldquo;Sync Markdown&rdquo;)
+          <div style="margin-top:3px">Rewrites the local <code>inventory/*.md</code>, <code>docs/inventory/*.md</code>, and <code>data/snapshot.json</code> files inside your BenchBear folder on disk. Does not download a file in your browser.</div>
+        </div>
+        <button type="button" class="btn-sm" onclick="triggerExport()">Sync Local Wiki Files</button>
+      </div>
+      <div id="exportSyncStatus" class="hidden" style="margin-top:8px;color:var(--ok);font-weight:600"></div>
+    </div>
+  </div>
+  <div class="dialog-footer">
+    <button type="button" class="btn-primary" onclick="document.getElementById('exportDialog').close()">Close</button>
+  </div>
+</dialog>
+
 <!-- PART DETAIL MODAL -->
 <dialog id="partDetailDialog" style="max-width:860px">
   <div class="dialog-header">
@@ -893,16 +955,31 @@ function switchTab(name) {
   saveUiState();
 }
 
-function renderInventoryTable() {
-  const q = document.getElementById("invSearch").value.trim().toLowerCase();
-  const tokens = q ? q.split(/\s+/).filter(Boolean) : [];
-  const cat = document.getElementById("invCatFilter").value.toLowerCase();
-  const loc = document.getElementById("invLocFilter").value.toLowerCase();
-  const sup = document.getElementById("invSupFilter").value.toLowerCase();
+function getInventoryFilters() {
+  const qRaw = document.getElementById("invSearch").value.trim();
+  const catRaw = document.getElementById("invCatFilter").value;
+  const locRaw = document.getElementById("invLocFilter").value;
+  const supRaw = document.getElementById("invSupFilter").value;
   const lowOnly = document.getElementById("invLowOnly").checked;
-  const sortMode = document.getElementById("invSort").value;
+  return {
+    qRaw,
+    catRaw,
+    locRaw,
+    supRaw,
+    lowOnly,
+    hasActive: Boolean(qRaw || catRaw || locRaw || supRaw || lowOnly)
+  };
+}
 
-  const filtered = state.parts.filter(p => {
+function getFilteredParts() {
+  const { qRaw, catRaw, locRaw, supRaw, lowOnly } = getInventoryFilters();
+  const q = qRaw.toLowerCase();
+  const tokens = q ? q.split(/\s+/).filter(Boolean) : [];
+  const cat = catRaw.toLowerCase();
+  const loc = locRaw.toLowerCase();
+  const sup = supRaw.toLowerCase();
+
+  return state.parts.filter(p => {
     if (lowOnly && !p.low_stock) return false;
     if (cat && p.category.toLowerCase() !== cat) return false;
     if (loc && (p.location_code || "").toLowerCase() !== loc) return false;
@@ -916,6 +993,11 @@ function renderInventoryTable() {
     }
     return true;
   });
+}
+
+function renderInventoryTable() {
+  const sortMode = document.getElementById("invSort").value;
+  const filtered = getFilteredParts();
 
   if (sortMode) {
     filtered.sort((a, b) => {
@@ -2288,10 +2370,115 @@ function stopCamera() {
   document.getElementById("camBox").classList.remove("open");
 }
 
+function buildExportUrl(format, inline = false) {
+  const params = new URLSearchParams();
+  params.set("format", format);
+  if (inline) params.set("inline", "1");
+  const cb = document.getElementById("exportFilteredOnly");
+  if (cb && cb.checked) {
+    const f = getInventoryFilters();
+    if (f.qRaw) params.set("q", f.qRaw);
+    if (f.catRaw) params.set("category", f.catRaw);
+    if (f.locRaw) params.set("location", f.locRaw);
+    if (f.supRaw) params.set("supplier", f.supRaw);
+    if (f.lowOnly) params.set("low_stock", "true");
+  }
+  return "/api/export/download?" + params.toString();
+}
+
+function openExportModal() {
+  const f = getInventoryFilters();
+  const total = state.parts.length;
+  const filteredCount = f.hasActive ? getFilteredParts().length : total;
+  const cb = document.getElementById("exportFilteredOnly");
+  const hint = document.getElementById("exportScopeHint");
+  const statusEl = document.getElementById("exportSyncStatus");
+
+  cb.checked = false;
+  cb.disabled = !f.hasActive;
+  if (f.hasActive) {
+    hint.textContent = `${filteredCount} of ${total} parts matching current filters`;
+  } else {
+    hint.textContent = `All ${total} parts — no filters active`;
+  }
+  if (statusEl) {
+    statusEl.textContent = "";
+    statusEl.classList.add("hidden");
+  }
+  document.getElementById("exportDialog").showModal();
+}
+
+async function downloadExport(format) {
+  try {
+    const url = buildExportUrl(format, false);
+    const res = await fetch(url);
+    if (!res.ok) {
+      let msg = "HTTP " + res.status;
+      try {
+        const j = await res.json();
+        if (j && j.error) msg = j.error;
+      } catch (_) {}
+      throw new Error(msg);
+    }
+    const blob = await res.blob();
+    const cd = res.headers.get("content-disposition") || "";
+    const match = cd.match(/filename="([^"]+)"/);
+    const filename = match ? match[1] : `benchbear-inventory.${format}`;
+    const objUrl = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = objUrl;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(objUrl), 2000);
+    showToast("Downloaded " + filename);
+  } catch (err) {
+    showToast("Download failed: " + err.message, true);
+  }
+}
+
+async function copyExport(format) {
+  try {
+    const res = await fetch(buildExportUrl(format, true));
+    if (!res.ok) {
+      throw new Error("HTTP " + res.status);
+    }
+    const text = await res.text();
+    let copied = false;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      try {
+        await navigator.clipboard.writeText(text);
+        copied = true;
+      } catch (_) {}
+    }
+    if (!copied) {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      copied = document.execCommand("copy");
+      ta.remove();
+    }
+    if (!copied) throw new Error("Clipboard permission denied");
+    showToast("Copied Markdown inventory to clipboard — paste into Gemini!");
+  } catch (err) {
+    showToast("Copy failed: " + err.message, true);
+  }
+}
+
 async function triggerExport() {
   try {
     await api("/api/export", { method: "POST" });
-    showToast("Exported snapshot.json & Markdown tables");
+    const statusEl = document.getElementById("exportSyncStatus");
+    if (statusEl) {
+      const ts = new Date().toLocaleTimeString();
+      statusEl.textContent = `Synced local files (inventory/*.md, docs/inventory/*.md, data/snapshot.json) at ${ts}`;
+      statusEl.classList.remove("hidden");
+    }
+    showToast("Synced local inventory/*.md, docs/inventory/*.md & snapshot.json");
   } catch (err) {
     showToast(err.message, true);
   }

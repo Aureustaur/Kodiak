@@ -100,6 +100,7 @@ pub async fn run_server(host: String, port: u16, cfg: AppConfig, db: Arc<Databas
         .route("/api/barcodes/decode", post(decode_barcode_handler))
         .route("/api/barcodes/resolve", get(resolve_barcode_handler))
         .route("/api/export", post(export_handler))
+        .route("/api/export/download", get(download_export_handler))
         .layer(cors)
         .with_state(state);
 
@@ -929,6 +930,111 @@ async fn export_handler(State(st): State<AppState>) -> ApiResult<Json<serde_json
     export::sync_all(&st.db, &st.cfg)
         .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     Ok(Json(serde_json::json!({ "ok": true })))
+}
+
+#[derive(Deserialize)]
+struct DownloadExportQuery {
+    format: Option<String>,
+    q: Option<String>,
+    category: Option<String>,
+    location: Option<String>,
+    supplier: Option<String>,
+    low_stock: Option<bool>,
+    inline: Option<bool>,
+}
+
+fn non_empty_opt(s: &Option<String>) -> Option<&str> {
+    s.as_deref().map(str::trim).filter(|v| !v.is_empty())
+}
+
+async fn download_export_handler(
+    State(st): State<AppState>,
+    Query(q): Query<DownloadExportQuery>,
+) -> ApiResult<Response> {
+    let q_opt = non_empty_opt(&q.q);
+    let cat_opt = non_empty_opt(&q.category);
+    let loc_opt = non_empty_opt(&q.location);
+    let sup_opt = non_empty_opt(&q.supplier);
+    let low_only = q.low_stock == Some(true);
+    let is_filtered =
+        q_opt.is_some() || cat_opt.is_some() || loc_opt.is_some() || sup_opt.is_some() || low_only;
+
+    let parts = st
+        .db
+        .list_parts(q_opt, cat_opt, loc_opt, sup_opt, low_only)
+        .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+
+    let date = chrono::Utc::now().format("%Y-%m-%d").to_string();
+    let suffix = if is_filtered { "-filtered" } else { "" };
+    let fmt = q
+        .format
+        .as_deref()
+        .unwrap_or("md")
+        .trim()
+        .to_ascii_lowercase();
+
+    let (body, content_type, filename) = match fmt.as_str() {
+        "md" | "markdown" => {
+            let md = export::build_combined_markdown(&st.db, &parts, is_filtered)
+                .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+            (
+                md,
+                "text/markdown; charset=utf-8",
+                format!("benchbear-inventory{suffix}-{date}.md"),
+            )
+        }
+        "csv" => {
+            let csv = export::build_parts_csv(&parts);
+            (
+                csv,
+                "text/csv; charset=utf-8",
+                format!("benchbear-inventory{suffix}-{date}.csv"),
+            )
+        }
+        "json" => {
+            let json_str = if is_filtered {
+                let payload = serde_json::json!({
+                    "exported_at": chrono::Utc::now().to_rfc3339(),
+                    "filtered": true,
+                    "part_count": parts.len(),
+                    "parts": parts,
+                });
+                serde_json::to_string_pretty(&payload)
+                    .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+            } else {
+                let snap = st
+                    .db
+                    .build_snapshot()
+                    .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+                serde_json::to_string_pretty(&snap)
+                    .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+            };
+            (
+                json_str,
+                "application/json; charset=utf-8",
+                format!("benchbear-inventory{suffix}-{date}.json"),
+            )
+        }
+        _ => {
+            return Err(err_resp(
+                StatusCode::BAD_REQUEST,
+                "Unsupported format. Use md, csv, or json.",
+            ));
+        }
+    };
+
+    let mut resp = body.into_response();
+    resp.headers_mut()
+        .insert(header::CONTENT_TYPE, HeaderValue::from_static(content_type));
+    resp.headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    if q.inline != Some(true) {
+        let disp = format!("attachment; filename=\"{filename}\"");
+        if let Ok(hv) = HeaderValue::from_str(&disp) {
+            resp.headers_mut().insert(header::CONTENT_DISPOSITION, hv);
+        }
+    }
+    Ok(resp)
 }
 
 #[derive(Deserialize)]

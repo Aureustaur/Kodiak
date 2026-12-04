@@ -174,6 +174,8 @@ pub struct AppConfig {
     pub check_for_updates: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub skipped_update_version: Option<String>,
+    #[serde(default = "default_true")]
+    pub stop_lumo_on_exit: bool,
 }
 
 impl Default for AppConfig {
@@ -220,6 +222,7 @@ impl Default for AppConfig {
             pause_after_plan: true,
             check_for_updates: false,
             skipped_update_version: None,
+            stop_lumo_on_exit: true,
         }
     }
 }

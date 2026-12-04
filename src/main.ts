@@ -211,6 +211,7 @@ interface AppConfig {
   pause_after_plan?: boolean;
   check_for_updates?: boolean;
   skipped_update_version?: string | null;
+  stop_lumo_on_exit?: boolean;
 }
 
 interface ReleaseAssetInfo {
@@ -644,8 +645,10 @@ interface AppState {
   promptText: string;
   runningPipeline: boolean;
   startingBridge: boolean;
+  stoppingBridge: boolean;
   lumoAuthStatus: LumoAuthStatus | null;
   lumoAuthBusy: boolean;
+  lumoAuthBannerDismissed: boolean;
   startingWiki: boolean;
   stoppingWiki: boolean;
   syncingWiki: boolean;
@@ -790,8 +793,10 @@ const state: AppState = {
   promptText: "",
   runningPipeline: false,
   startingBridge: false,
+  stoppingBridge: false,
   lumoAuthStatus: null,
   lumoAuthBusy: false,
+  lumoAuthBannerDismissed: false,
   startingWiki: false,
   stoppingWiki: false,
   syncingWiki: false,
@@ -865,6 +870,7 @@ const state: AppState = {
 
 let tickerHover = false;
 let startupUpdateCheckDone = false;
+let startupLumoAuthCheckDone = false;
 
 function formatAssetSizeMb(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes <= 0) return "0 KB";
@@ -2081,6 +2087,22 @@ async function refreshAllState(): Promise<void> {
     startupUpdateCheckDone = true;
     void runUpdateCheck(true);
   }
+
+  if (!startupLumoAuthCheckDone) {
+    startupLumoAuthCheckDone = true;
+    void (async () => {
+      try {
+        const auth = await invoke<LumoAuthStatus>("check_lumo_auth");
+        state.lumoAuthStatus = auth;
+        if (auth.tamer_found && !auth.authenticated) {
+          state.health = await invoke<HealthStatus>("check_health").catch(() => state.health);
+        }
+        renderApp();
+      } catch {
+        // ignore startup auth probe errors
+      }
+    })();
+  }
 }
 
 function renderHeader(): string {
@@ -2192,6 +2214,7 @@ function renderHealthStrip(): string {
   if (!h || !cfg) return "";
 
   const bridgeDot = h.bridge_reachable ? "status-dot is-ok" : "status-dot is-bad";
+  const lumoNeedsReauth = Boolean(state.lumoAuthStatus?.tamer_found && !state.lumoAuthStatus.authenticated);
   const ollamaDot = h.ollama_reachable ? "status-dot is-ok" : "status-dot is-bad";
   const modelsLoaded = h.ollama_models.length;
   const modelsDot = modelsLoaded > 0 ? "status-dot is-ok" : "status-dot is-warn";
@@ -2205,11 +2228,16 @@ function renderHealthStrip(): string {
           h.bridge_reachable ? "Online" : "Bridge Offline"
         }</strong></span>
         ${
-          !h.bridge_reachable
-            ? `<button type="button" id="start-bridge-btn" class="btn btn--accent btn--sm" ${
-                state.startingBridge ? "disabled" : ""
-              }>${state.startingBridge ? "Starting lumo-tamer..." : "Start Bridge"}</button>`
-            : ""
+          !h.bridge_reachable && lumoNeedsReauth
+            ? `<span class="badge badge--bad">Needs Re-auth</span>
+               <button type="button" id="health-reauth-lumo-btn" class="btn btn--sm">Re-auth Lumo</button>`
+            : !h.bridge_reachable
+              ? `<button type="button" id="start-bridge-btn" class="btn btn--accent btn--sm" ${
+                  state.startingBridge ? "disabled" : ""
+                }>${state.startingBridge ? "Starting lumo-tamer..." : "Start Bridge"}</button>`
+              : `<button type="button" id="stop-bridge-btn" class="btn btn--sm" ${
+                  state.stoppingBridge ? "disabled" : ""
+                }>${state.stoppingBridge ? "Stopping..." : "Stop Bridge"}</button>`
         }
       </span>
 
@@ -2256,6 +2284,183 @@ function renderHealthStrip(): string {
   `;
 }
 
+function taskIsRunning(): boolean {
+  return (
+    state.runningPipeline ||
+    state.queueItems.some(
+      (q) => q.status === "interpreting" || q.status === "local_working" || q.status === "verifying"
+    )
+  );
+}
+
+function hasQueuedOrRunningTask(): boolean {
+  return state.queueItems.some(
+    (q) =>
+      q.status === "queued" ||
+      q.status === "interpreting" ||
+      q.status === "local_working" ||
+      q.status === "verifying"
+  );
+}
+
+function activeStageText(): string {
+  const labels: Record<StageName, string> = {
+    interpret: "Reading the request",
+    execute: "Working in the project",
+    verify: "Checking the result",
+    done: "Wrapping up",
+  };
+  for (const key of STAGE_ORDER) {
+    if (state.stages[key] === "active") return labels[key];
+  }
+  return "Working";
+}
+
+function renderTurnActivity(open: boolean): string {
+  const live = taskIsRunning();
+  const hasEvents = state.ticker.length > 0;
+  if (!live && !hasEvents) return "";
+  const head = `
+      <div class="turn-activity__head">
+        ${live ? `<span class="activity-live-dot" aria-hidden="true"></span>` : ""}
+        <strong>${live ? "Working" : "Activity"}</strong>
+        <span class="turn-activity__stage">${live ? escapeHtml(activeStageText()) : `${state.ticker.length} events`}</span>
+        <div class="turn-activity__actions">
+          <button type="button" id="ticker-copy-all-btn" class="btn btn--sm">Copy log</button>
+          <button type="button" id="ticker-lock-btn" class="btn btn--sm">${state.tickerLocked ? "Unlock scroll" : "Lock scroll"}</button>
+        </div>
+      </div>`;
+  const log = hasEvents
+    ? `<div class="ticker-body turn-activity__log" id="ticker-body">${state.ticker.map(tickerLineHtml).join("")}</div>`
+    : `<div class="turn-activity__empty">Waiting for the first event...</div>`;
+  if (open) {
+    return `<section class="turn-activity is-live">${head}${log}</section>`;
+  }
+  return `
+      <section class="turn-activity">
+        ${head}
+        <details class="turn-activity__details">
+          <summary>Show activity log</summary>
+          ${log}
+        </details>
+      </section>`;
+}
+
+function renderPendingTurn(): string {
+  const active =
+    state.queueItems.find(
+      (q) => q.status === "interpreting" || q.status === "local_working" || q.status === "verifying"
+    ) ?? state.queueItems.find((q) => q.status === "queued");
+  const prompt = active?.prompt ?? "";
+  const statusText =
+    active?.status === "queued"
+      ? "Queued behind an earlier task"
+      : active?.status === "verifying"
+      ? "Checking the result"
+      : active?.status === "local_working"
+      ? "Working in the project"
+      : "Reading the request";
+  return `
+    <div class="chat-thread">
+      ${
+        prompt
+          ? `<div class="chat-turn chat-turn--user">
+               <div class="chat-turn__head">
+                 <span class="badge badge--accent">You</span>
+                 ${active?.project_root ? `<span class="mono muted" style="font-size:0.78rem;">${escapeHtml(active.project_root)}</span>` : ""}
+               </div>
+               <div class="chat-turn__body">${escapeHtml(prompt)}</div>
+             </div>`
+          : ""
+      }
+      <div class="chat-turn chat-turn--assistant">
+        <div class="chat-turn__head">
+          <span class="badge badge--ok">Kodiak</span>
+          <span class="muted">${statusText}</span>
+        </div>
+        ${renderTurnActivity(active?.status !== "queued")}
+        <div id="live-draft-host">${state.liveDraft ? liveDraftHtml() : ""}</div>
+      </div>
+    </div>
+  `;
+}
+
+function renderComposer(task: TaskRecord | null): string {
+  const cfg = state.config!;
+  if (state.readOnlyHistorical) {
+    return `
+      <section class="composer-dock" aria-label="Saved conversation controls">
+        <div class="composer-readonly">
+          <span>This is a saved conversation. Return to the live workbench to send a new message.</span>
+          <div class="row-inline">
+            <button type="button" id="load-to-workbench-btn" class="btn btn--sm btn--accent">Load into composer</button>
+            <button type="button" id="rerun-btn" class="btn btn--sm">Re-run</button>
+            <button type="button" id="exit-readonly-btn" class="btn btn--sm btn--primary">Return to live</button>
+          </div>
+        </div>
+      </section>
+    `;
+  }
+
+  const isFollowUp = !!task;
+  const busy = state.runningPipeline;
+  const activeTask =
+    busy ||
+    state.queueItems.some(
+      (i) =>
+        i.status === "queued" ||
+        i.status === "interpreting" ||
+        i.status === "local_working" ||
+        i.status === "verifying"
+    );
+  const noProject = cfg.whitelist.length === 0;
+
+  const projectPicker = isFollowUp
+    ? `<span class="composer-project" title="${escapeHtml(cfg.active_project ?? "")}">${escapeHtml(cfg.active_project ?? "No project")}</span>`
+    : `<label class="form-label" for="active-project-QuickSelect">Project</label>
+       <select id="active-project-QuickSelect" class="form-select composer-project-select" ${busy ? "disabled" : ""}>
+         ${cfg.whitelist.map((w) => `<option value="${escapeHtml(w.path)}" ${w.path === cfg.active_project ? "selected" : ""}>${escapeHtml(w.path)} [${escapeHtml(w.level)}]</option>`).join("")}
+       </select>
+       <button type="button" id="wb-new-project-btn" class="btn btn--sm" title="Add a project">New project</button>`;
+
+  const input = isFollowUp
+    ? `<textarea id="followup-prompt-input" class="form-textarea composer-textarea" rows="2" placeholder="Reply to Kodiak or ask for a change. Ctrl+Enter to send." ${busy || activeTask ? "disabled" : ""}>${escapeHtml(state.followupText)}</textarea>`
+    : `<textarea id="task-prompt-input" class="form-textarea composer-textarea" rows="2" placeholder="Describe what you want changed. Use @ for memories. Ctrl+Enter to send." ${busy || noProject ? "disabled" : ""}>${escapeHtml(state.promptText)}</textarea>`;
+
+  const sendButton = isFollowUp
+    ? `<button type="button" id="continue-round-btn" class="btn btn--primary composer-send" data-task-id="${escapeHtml(task!.task_id)}" ${busy || activeTask ? "disabled" : ""}>${activeTask ? "Running..." : "Send"}</button>`
+    : `<button type="button" id="run-pipeline-btn" class="btn btn--primary composer-send" ${busy || noProject ? "disabled" : ""}>${busy ? "Running..." : cfg.dry_run ? "Run dry" : "Send"}</button>`;
+
+  return `
+    <section class="composer-dock" aria-label="Message composer">
+      <div class="prompt-wrap">
+        ${isFollowUp ? "" : renderMentionPicker()}
+        ${input}
+      </div>
+      <div class="composer-bar">
+        <div class="composer-run-options">
+          ${projectPicker}
+          <label class="composer-toggle" title="Pause after planning so you can review the plan before tools run">
+            <input type="checkbox" id="wb-pause-after-plan-toggle" ${cfg.pause_after_plan ?? true ? "checked" : ""} />
+            Plan review
+          </label>
+          <label class="composer-toggle" title="Allow Kodiak to repair failed checks automatically">
+            <input type="checkbox" id="wb-auto-repair-toggle" ${cfg.auto_repair_enabled ? "checked" : ""} />
+            Auto-repair (${cfg.max_auto_repair_rounds ?? 2})
+          </label>
+          <span class="composer-model" title="Cloud planner, fast local indexer, and local coder">${escapeHtml(cfg.cloud_model)} / ${escapeHtml(cfg.fast_model)} / ${escapeHtml(cfg.coder_model)}</span>
+        </div>
+        <div class="composer-actions">
+          ${isFollowUp ? `<button type="button" id="wb-new-task-btn" class="btn btn--sm">New task</button>` : ""}
+          <button type="button" id="quick-new-memory-btn" class="btn btn--sm">Memory</button>
+          ${activeTask ? `<button type="button" id="stop-active-task-btn" class="btn btn--sm btn--bad">Stop</button>` : ""}
+          ${sendButton}
+        </div>
+      </div>
+    </section>
+  `;
+}
+
 function renderWorkbenchTab(): string {
   const cfg = state.config!;
   const h = state.health;
@@ -2275,112 +2480,57 @@ function renderWorkbenchTab(): string {
     ? `Cruise: ${cfg.whitelist.length} dirs granted`
     : "Manual approval";
 
-  const postureClass = cfg.dry_run
-    ? "posture-banner is-dryrun"
-    : state.cruiseControl
-    ? "posture-banner is-cruise"
-    : "posture-banner";
-
   const autoCount =
     task?.action_cards.filter((c) => c.status === "auto_executed_grant").length ?? 0;
   const queuedCount =
     task?.action_cards.filter((c) => c.status === "pending_approval").length ?? 0;
   const deniedCount = task?.action_cards.filter((c) => c.status === "denied").length ?? 0;
+  const countChips = [
+    autoCount > 0 ? `<span class="badge badge--ok">${autoCount} approved</span>` : "",
+    queuedCount > 0 ? `<span class="badge badge--warn">${queuedCount} waiting</span>` : "",
+    deniedCount > 0 ? `<span class="badge badge--accent">${deniedCount} blocked</span>` : "",
+  ].join("");
 
   return `
-    <!-- Top Active Context Header: Clear Current Target & Job Indicator -->
-    <div class="workbench-context-card" style="background:var(--wiki-surface, #1e222b); border:1px solid var(--wiki-border, rgba(255,255,255,0.12)); border-radius:8px; padding:0.85rem 1.15rem; margin-block-end:0.85rem; display:flex; justify-content:space-between; align-items:center; gap:1rem; flex-wrap:wrap;">
-      <div style="display:flex; flex-direction:column; gap:0.35rem; min-width:280px; flex:1;">
-        <div class="row-inline" style="gap:0.5rem; align-items:center; flex-wrap:wrap;">
-          <span style="font-size:0.75rem; text-transform:uppercase; letter-spacing:0.06em; font-weight:700; color:var(--md-default-fg-color--light, #94a3b8);">ACTIVE PROJECT</span>
-          <span class="badge ${grantBadgeClass}" style="font-size:0.72rem; font-weight:700;">${escapeHtml(activeGrant)}</span>
+    <header class="conversation-header">
+      <div class="conversation-header__main">
+        <div class="conversation-header__row">
+          <span class="conversation-project" title="${escapeHtml(cfg.active_project ?? "")}">${escapeHtml(cfg.active_project ?? "No project selected")}</span>
+          <span class="badge ${grantBadgeClass}">${escapeHtml(activeGrant)}</span>
+          <span class="badge ${state.readOnlyHistorical ? "badge--warn" : "badge--ok"}">${state.readOnlyHistorical ? "Saved" : "Live"}</span>
           ${
-            state.readOnlyHistorical
-              ? `<span class="badge badge--warn" style="font-size:0.72rem;">Historical Job View</span>`
-              : `<span class="badge badge--ok" style="font-size:0.72rem;">Live Workbench</span>`
+            task
+              ? `<span class="conversation-task-title" title="${escapeHtml(task.prompt)}">${escapeHtml(truncate(task.prompt, 96))}</span>
+                 ${
+                   taskIsRunning()
+                     ? `<span class="badge badge--accent">Running</span>`
+                     : task.failed_stage
+                     ? `<span class="badge badge--bad">Failed</span>`
+                     : task.deferred
+                     ? `<span class="badge badge--warn">Deferred</span>`
+                     : `<span class="badge badge--ok">Finished</span>`
+                 }`
+              : `<span class="conversation-task-title is-muted">New conversation</span>`
           }
         </div>
-        <div class="row-inline" style="gap:0.4rem; align-items:center;">
-          
-          <span class="mono" style="font-size:0.95rem; font-weight:600; color:#f8fafc; word-break:break-all;">
-            ${escapeHtml(cfg.active_project || "(No project selected — pick one from sidebar or dropdown below)")}
-          </span>
-        </div>
-        <div class="row-inline" style="gap:0.5rem; align-items:center; margin-top:0.25rem; flex-wrap:wrap;">
-          <span style="font-size:0.75rem; text-transform:uppercase; letter-spacing:0.06em; font-weight:700; color:var(--md-default-fg-color--light, #94a3b8);">CURRENT JOB:</span>
-          ${
-            state.runningPipeline
-              ? `<span style="font-size:0.88rem; font-weight:600; color:#38bdf8; max-width:620px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">
-                  "${escapeHtml(truncate(state.promptText.trim() || task?.prompt || "Executing...", 80))}"
-                </span>
-                <span class="badge badge--accent" style="font-size:0.7rem;">Running</span>`
-              : task
-              ? `<span style="font-size:0.88rem; font-weight:500; color:#e2e8f0; max-width:620px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" title="${escapeHtml(task.prompt)}">
-                  "${escapeHtml(truncate(task.prompt, 80))}"
-                </span>
-                <span class="mono muted" style="font-size:0.75rem;">(ID: ${escapeHtml(task.task_id.slice(0, 8))}...)</span>
-                ${
-                  task.failed_stage
-                    ? `<span class="badge badge--bad" style="font-size:0.7rem;">Failed on ${escapeHtml(task.failed_stage)}</span>`
-                    : task.deferred
-                    ? `<span class="badge badge--warn" style="font-size:0.7rem;">Deferred</span>`
-                    : `<span class="badge badge--ok" style="font-size:0.7rem;">Finished</span>`
-                }`
-              : state.promptText.trim()
-              ? `<span style="font-size:0.88rem; font-weight:500; color:#cbd5e1; max-width:620px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">
-                  "${escapeHtml(truncate(state.promptText.trim(), 80))}"
-                </span>
-                <span class="badge badge--neutral" style="font-size:0.7rem;">Drafting</span>`
-              : `<span style="font-size:0.85rem; color:var(--md-default-fg-color--light, #94a3b8); font-style:italic;">Ready for new task prompt below</span>`
-          }
+        <div class="conversation-header__row conversation-header__meta">
+          <span class="conversation-posture">${escapeHtml(postureText)}</span>
+          ${countChips}
         </div>
       </div>
-
-      <div class="row-inline" style="gap:0.6rem; align-items:center; flex-shrink:0;">
-        <button type="button" id="wb-new-task-btn" class="btn btn--sm btn--primary" title="Start a fresh task for this project and clear old card diagnostics">
-          + New Task
-        </button>
+      <div class="conversation-header__actions">
         ${
           task && (task.failed_stage || task.deferred)
-            ? `<button type="button" id="wb-dismiss-error-btn" class="btn btn--sm" title="Dismiss error card and clear diagnostics from workbench view">
-                Dismiss Error
-              </button>`
+            ? `<button type="button" id="wb-dismiss-error-btn" class="btn btn--sm">Dismiss</button>`
             : ""
         }
         ${
           cfg.active_project && cfg.wiki_enabled !== false
-            ? `<button type="button" class="btn btn--sm quick-wiki-btn" title="View or document this project in BenchBear">
-                Wiki
-              </button>`
+            ? `<button type="button" class="btn btn--sm quick-wiki-btn" title="View or document this project in BenchBear">Wiki</button>`
             : ""
         }
       </div>
-    </div>
-
-    <div class="${postureClass}">
-      <div class="row-inline">
-        <strong>Posture:</strong>
-        <span>${escapeHtml(postureText)}</span>
-        ${
-          state.readOnlyHistorical
-            ? `<span class="badge badge--warn">Read-Only Historical View</span>`
-            : ""
-        }
-      </div>
-      <div class="row-inline">
-        <span class="badge badge--ok">Auto-Executed: ${autoCount}</span>
-        <span class="badge badge--warn">Queued for Approval: ${queuedCount}</span>
-        <span class="badge badge--bad">Blocked/Denied: ${deniedCount}</span>
-        ${
-          state.readOnlyHistorical
-            ? `<button type="button" id="load-to-workbench-btn" class="btn btn--sm btn--accent" title="Prefill prompt and project in workbench without running">Load into Workbench</button>
-               <button type="button" id="rerun-btn" class="btn btn--sm btn--accent">↻ Re-run in same project</button>
-               <button type="button" id="exit-readonly-btn" class="btn btn--sm btn--primary">← Return to Live Workbench</button>`
-            : ""
-        }
-      </div>
-    </div>
-
+    </header>
     ${
       state.uiBannerError
         ? `<div class="stage-alert">
@@ -2412,6 +2562,22 @@ function renderWorkbenchTab(): string {
         : ""
     }
     ${
+      state.lumoAuthStatus &&
+      state.lumoAuthStatus.tamer_found &&
+      !state.lumoAuthStatus.authenticated &&
+      !state.lumoAuthBannerDismissed
+        ? `<div class="stage-alert" style="justify-content:space-between; flex-wrap:wrap; gap:0.5rem;">
+            <span><strong>Lumo Bridge Authentication Needed:</strong> ${escapeHtml(
+              state.lumoAuthStatus.status_text.replace(/\s+/g, " ").trim()
+            )}. lumo-tamer has been stopped to prevent background retries.</span>
+            <div class="row-inline" style="gap:0.4rem;">
+              <button type="button" id="banner-reauth-lumo-btn" class="btn btn--sm btn--primary">Re-auth Lumo</button>
+              <button type="button" id="dismiss-lumo-auth-banner-btn" class="btn btn--sm">Dismiss</button>
+            </div>
+          </div>`
+        : ""
+    }
+    ${
       !cfg.wiki_configured
         ? `<div class="stage-alert" style="background:var(--wiki-surface); border:1px solid var(--wiki-accent); border-radius:var(--wiki-radius-sm); padding:0.75rem 1rem; margin-block-end:1rem; display:flex; justify-content:space-between; align-items:center; gap:1rem; flex-wrap:wrap;">
             <div style="display:flex; flex-direction:column; gap:0.25rem;">
@@ -2426,157 +2592,44 @@ function renderWorkbenchTab(): string {
         : ""
     }
 
-    <!-- Prompt & Model Tier Panel -->
-    <section class="panel-card">
-      <div class="panel-header">
-        <h2 class="panel-title">1. Task Delegation Prompt</h2>
-        <div class="row-inline">
-          <span class="badge" title="Cloud Interpreter & Verifier">1. Interpret & 3. Verify: ${escapeHtml(
-            cfg.cloud_model
-          )}</span>
-          <span class="badge badge--neutral" title="Local Fast Indexer & Summarizer">2a. Fast/Search: ${escapeHtml(
-            cfg.fast_model
-          )}</span>
-          <span class="badge badge--neutral" title="Local Default Coder">2b. Draft/Review: ${escapeHtml(
-            cfg.coder_model
-          )}</span>
-        </div>
-      </div>
-
-      ${
-        cfg.whitelist.length === 0
-          ? `<div class="stage-alert">
-              <span>No whitelisted project directories configured yet. Per human authority (${renderCharterChip(2, "Nothing happens without you")}), Kodiak touches nothing outside whitelisted directories.</span>
-              <div class="row-inline" style="gap:0.45rem;">
-                <button type="button" id="wb-empty-new-project-btn" class="btn btn--primary btn--sm">+ New Project</button>
-                <button type="button" class="btn btn--accent btn--sm" data-nav="settings">Add Project in Settings →</button>
-              </div>
-            </div>`
-          : ""
-      }
-
-      ${
-        !h?.bridge_reachable
-          ? `<div class="stage-alert">
-              <span><strong>Lumo Bridge Offline:</strong> Cloud interpret/verify requires <code>127.0.0.1:3003</code> (${escapeHtml(
-                h?.bridge_error ?? "unreachable"
-              )}).</span>
-              <button type="button" id="start-bridge-inline-btn" class="btn btn--primary btn--sm" ${
-                state.startingBridge ? "disabled" : ""
-              }>${state.startingBridge ? "Starting via systemd..." : "Start Lumo Bridge"}</button>
-            </div>`
-          : ""
-      }
-
-      <div class="form-field prompt-wrap">
-        <div class="row-between">
-          <label class="form-label" for="task-prompt-input">
-            Plain-language task (typos/shorthand welcome — type <code>@</code> to cite memory, Cloud interprets, Local executes, Cloud verifies)
-          </label>
-          <button type="button" id="quick-new-memory-btn" class="btn btn--sm" style="margin-block-end:0.25rem;">+ New Memory</button>
-        </div>
-        ${renderMentionPicker()}
-        <textarea
-          id="task-prompt-input"
-          class="form-textarea"
-          placeholder="e.g., compare @frank-base-specs with new laptop specs..."
-          ${state.runningPipeline || state.readOnlyHistorical ? "disabled" : ""}
-        >${escapeHtml(state.readOnlyHistorical && task ? task.prompt : state.promptText)}</textarea>
-      </div>
-
-      <div class="row-between">
-        <div class="row-inline">
-          <label class="form-label" for="active-project-QuickSelect">Target Whitelisted Project:</label>
-          <select id="active-project-QuickSelect" class="form-select" ${
-            state.runningPipeline || cfg.whitelist.length === 0 ? "disabled" : ""
-          }>
-            ${
-              cfg.whitelist.length === 0
-                ? `<option value="">-- No whitelisted projects --</option>`
-                : cfg.whitelist
-                    .map(
-                      (w) =>
-                        `<option value="${escapeHtml(w.path)}" ${
-                          cfg.active_project === w.path ? "selected" : ""
-                        }>${escapeHtml(w.path)} [${escapeHtml(w.level)}]</option>`
-                    )
-                    .join("")
-            }
-          </select>
-          <button type="button" id="wb-new-project-btn" class="btn btn--sm" title="Create a new folder or project">+ New Project</button>
-        </div>
-
-        <div class="row-inline">
-          <label class="row-inline" style="gap:0.35rem; font-size:0.78rem; cursor:pointer;" title="Pause after Stage 1 so you can review, uncheck steps, or revise the plan before local Ollama executes">
-            <input type="checkbox" id="wb-pause-after-plan-toggle" ${cfg.pause_after_plan ?? true ? "checked" : ""} />
-            <span>Pause for Plan Review</span>
-          </label>
-          <label class="row-inline" style="gap:0.35rem; font-size:0.78rem; cursor:pointer;" title="Automatically feed Verify FAIL or shell build/test errors into a repair round">
-            <input type="checkbox" id="wb-auto-repair-toggle" ${cfg.auto_repair_enabled ? "checked" : ""} />
-            <span>Auto-Repair (${cfg.max_auto_repair_rounds ?? 2})</span>
-          </label>
-          <span class="muted" style="font-size:0.75rem;">Cloud plans & verifies; local builds. ${renderCharterChip(1, "Your files stay home")} • ${renderCharterChip(5, "Local first")}</span>
-          <button
-            type="button"
-            id="run-pipeline-btn"
-            class="btn btn--primary"
-            ${
-              state.runningPipeline ||
-              state.readOnlyHistorical ||
-              cfg.whitelist.length === 0
-                ? "disabled"
-                : ""
-            }
-          >
-            ${
-              state.runningPipeline
-                ? "Running Tiered Pipeline..."
-                : cfg.dry_run
-                ? "Run Pipeline (Dry-Run)"
-                : "Run Pipeline"
-            }
-          </button>
-          ${
-            state.runningPipeline || state.queueItems.some((i) => i.status === "interpreting" || i.status === "local_working" || i.status === "verifying")
-              ? `<button type="button" id="stop-active-task-btn" class="btn btn--bad" title="Stop and abort the active task">
-                   Stop Task
-                 </button>`
-              : ""
-          }
-        </div>
-      </div>
-    </section>
-
     ${
-      state.ticker.length > 0 || state.runningPipeline
-        ? `<section class="panel-card">
-            <div class="panel-header">
-              <h2 class="panel-title">Live Event Ticker</h2>
-              <div class="row-inline">
-                ${
-                  state.runningPipeline || state.queueItems.some((i) => i.status === "interpreting" || i.status === "local_working" || i.status === "verifying")
-                    ? `<button type="button" id="ticker-stop-btn" class="btn btn--bad btn--sm" title="Stop the active task">Stop Task</button>`
-                    : ""
-                }
-                <button type="button" id="ticker-copy-all-btn" class="btn btn--sm" title="Copy all ticker log lines as text">Copy All Lines</button>
-                <span class="muted">${state.tickerLocked ? "Scroll locked" : "Auto-scroll (pauses on hover)"}</span>
-                <button type="button" id="ticker-lock-btn" class="btn btn--sm">${state.tickerLocked ? "Unlock scroll" : "Lock scroll"}</button>
-                <button type="button" id="ticker-collapse-btn" class="btn btn--sm">${state.tickerCollapsed ? "Expand" : "Collapse"}</button>
-              </div>
-            </div>
-            ${
-              state.tickerCollapsed
-                ? ""
-                : `<div class="ticker-body" id="ticker-body">${state.ticker.map(tickerLineHtml).join("")}</div>`
-            }
-          </section>`
+      cfg.whitelist.length === 0
+        ? `<div class="stage-alert">
+            <span>No whitelisted directories configured. Add a project in Settings to start a conversation. ${renderCharterChip(2, "Human control")}</span>
+            <button type="button" class="btn btn--sm" data-nav="settings">Open Settings</button>
+          </div>`
         : ""
     }
-
-    <div id="live-draft-host">${state.runningPipeline || state.liveDraft?.error ? liveDraftHtml() : ""}</div>
-
-    ${task ? renderTaskResults(task) : ""}
+    ${
+      !h?.bridge_reachable
+        ? `<div class="stage-alert">
+            <span>Cloud planning is offline. Start the local bridge to plan in the cloud. ${renderCharterChip(1, "Local first")}</span>
+            <button type="button" id="start-bridge-inline-btn" class="btn btn--sm">Start bridge</button>
+          </div>`
+        : ""
+    }
+    ${
+      task
+        ? renderTaskResults(task)
+        : hasQueuedOrRunningTask()
+        ? renderPendingTurn()
+        : `<section class="conversation-empty">
+            <div class="conversation-empty__mark">Kodiak</div>
+            <h2 class="conversation-empty__title">Start a conversation</h2>
+            <p class="conversation-empty__text">Describe what you want changed. Kodiak plans in the cloud, runs tools locally, and asks before it writes.</p>
+            ${
+              cfg.whitelist.length > 0
+                ? `<div class="conversation-empty__suggestions">
+                     <button type="button" class="suggestion-chip" data-suggest="Review this project and suggest the highest-value improvement.">Review this project</button>
+                     <button type="button" class="suggestion-chip" data-suggest="Find and fix the most important bug in this project.">Fix a bug</button>
+                     <button type="button" class="suggestion-chip" data-suggest="Explain how this project is structured and where the main entry points are.">Explain the code</button>
+                   </div>`
+                : ""
+            }
+          </section>`
+    }
     ${task && state.readOnlyHistorical ? renderTaskJournalRefs(task) : ""}
+    ${renderComposer(task)}
   `;
 }
 
@@ -3467,8 +3520,8 @@ function renderConversationTurn(
         </div>
         ${
           turn.round_number === 1
-            ? `<button type="button" class="btn btn--sm copy-prompt-to-input-btn" data-prompt="${escapeHtml(task.prompt)}" title="Copy initial prompt back into the prompt box above">
-                Load into Prompt Box
+            ? `<button type="button" class="btn btn--sm copy-prompt-to-input-btn" data-prompt="${escapeHtml(task.prompt)}" title="Start a new task with this prompt">
+                New task from prompt
               </button>`
             : ""
         }
@@ -3502,6 +3555,8 @@ function renderConversationTurn(
           }
         </div>
       </div>
+      ${isActiveRound && !state.readOnlyHistorical ? renderTurnActivity(taskIsRunning() && !task.awaiting_plan_approval) : ""}
+      ${isActiveRound && !state.readOnlyHistorical ? `<div id="live-draft-host">${state.liveDraft ? liveDraftHtml() : ""}</div>` : ""}
 
       ${
         isActiveRound && task.paused_at_step_id != null
@@ -3846,9 +3901,9 @@ function renderTaskResults(task: TaskRecord): string {
 
   return `
     <div class="round-toolbar">
-      <div class="row-inline" style="flex-wrap:wrap; gap:0.45rem;">
-        <span class="badge badge--ok">Conversation Thread</span>
-        <span class="badge badge--accent">Round ${currentRound}</span>
+      <div class="round-toolbar__meta">
+        <span class="mono muted">Task ${escapeHtml(task.task_id.slice(0, 8))}</span>
+        <span class="mono muted" title="${escapeHtml(task.journal_path)}">Journal: ${escapeHtml(truncate(task.journal_path, 48))}</span>
         ${
           task.awaiting_plan_approval
             ? `<span class="badge badge--warn">Awaiting Plan Review</span>`
@@ -3864,18 +3919,17 @@ function renderTaskResults(task: TaskRecord): string {
             ? `<span class="badge badge--warn">Paused at Step #${task.paused_at_step_id}</span>`
             : ""
         }
-        <span class="mono muted" style="font-size:0.8rem;">ID: ${escapeHtml(task.task_id)}</span>
       </div>
-      <div class="row-inline" style="flex-wrap:wrap; gap:0.4rem;">
-        <button type="button" class="btn btn--sm rerun-stage-btn" data-task-id="${escapeHtml(task.task_id)}" data-stage="interpret" ${state.runningPipeline ? "disabled" : ""} title="Re-run Stage 1 (Interpret) with prior round context">
+      <div class="round-toolbar__actions">
+        <button type="button" class="btn btn--sm rerun-stage-btn" data-task-id="${escapeHtml(task.task_id)}" data-stage="interpret" ${taskIsRunning() ? "disabled" : ""} title="Re-run Stage 1 (Interpret) with prior round context">
           Re-plan
         </button>
         ${
           task.plan
-            ? `<button type="button" class="btn btn--sm rerun-stage-btn" data-task-id="${escapeHtml(task.task_id)}" data-stage="execute" ${state.runningPipeline ? "disabled" : ""} title="Re-run Stage 2 (Execute) using the current plan">
+            ? `<button type="button" class="btn btn--sm rerun-stage-btn" data-task-id="${escapeHtml(task.task_id)}" data-stage="execute" ${taskIsRunning() ? "disabled" : ""} title="Re-run Stage 2 (Execute) using the current plan">
                 Re-execute
               </button>
-              <button type="button" class="btn btn--sm rerun-stage-btn" data-task-id="${escapeHtml(task.task_id)}" data-stage="verify" ${state.runningPipeline ? "disabled" : ""} title="Re-run Stage 3 (Verify) over current summaries, diffs, and execution outputs">
+              <button type="button" class="btn btn--sm rerun-stage-btn" data-task-id="${escapeHtml(task.task_id)}" data-stage="verify" ${taskIsRunning() ? "disabled" : ""} title="Re-run Stage 3 (Verify) over current summaries, diffs, and execution outputs">
                 Re-verify
               </button>`
             : ""
@@ -3893,34 +3947,6 @@ function renderTaskResults(task: TaskRecord): string {
       ${renderConversationTurn(task, activeTurn, true, isQuota, planStepIds)}
     </div>
 
-    <!-- Conversational Reply Composer -->
-    <section class="panel-card">
-      <div class="panel-header">
-        <h2 class="panel-title">Reply / Continue Conversation (Round ${currentRound + 1})</h2>
-        <span class="muted">Ctrl+Enter to send a follow-up instruction, correction, or refinement in this same task.</span>
-      </div>
-      <div class="form-field" style="margin-bottom:0.55rem;">
-        <textarea
-          id="followup-prompt-input"
-          class="form-textarea"
-          rows="2"
-          placeholder="e.g., Use root mkdocs.yml instead, or ask a follow-up question about the summary..."
-          ${state.runningPipeline ? "disabled" : ""}
-        >${escapeHtml(state.followupText)}</textarea>
-      </div>
-      <div class="row-between">
-        <span class="muted" style="font-size:0.8rem;">Journal: <code>${escapeHtml(task.journal_path)}</code> • Preserves prior summaries, diffs, answers, and grants.</span>
-        <button
-          type="button"
-          id="continue-round-btn"
-          class="btn btn--primary"
-          data-task-id="${escapeHtml(task.task_id)}"
-          ${state.runningPipeline ? "disabled" : ""}
-        >
-          ${state.runningPipeline ? "Running Round..." : "Send Follow-Up"}
-        </button>
-      </div>
-    </section>
   `;
 }
 
@@ -4653,6 +4679,22 @@ function renderSettingsTab(): string {
         : ""
     }
     ${
+      state.lumoAuthStatus &&
+      state.lumoAuthStatus.tamer_found &&
+      !state.lumoAuthStatus.authenticated &&
+      !state.lumoAuthBannerDismissed
+        ? `<div class="stage-alert" style="justify-content:space-between; flex-wrap:wrap; gap:0.5rem;">
+            <span><strong>Lumo Bridge Authentication Needed:</strong> ${escapeHtml(
+              state.lumoAuthStatus.status_text.replace(/\s+/g, " ").trim()
+            )}. lumo-tamer has been stopped to prevent background retries.</span>
+            <div class="row-inline" style="gap:0.4rem;">
+              <button type="button" id="banner-reauth-lumo-btn" class="btn btn--sm btn--primary">Re-auth Lumo</button>
+              <button type="button" id="dismiss-lumo-auth-banner-btn" class="btn btn--sm">Dismiss</button>
+            </div>
+          </div>`
+        : ""
+    }
+    ${
       !cfg.wiki_configured
         ? `<div class="stage-alert" style="background:var(--wiki-surface); border:1px solid var(--wiki-accent); border-radius:var(--wiki-radius-sm); padding:0.75rem 1rem; margin-block-end:1rem; display:flex; justify-content:space-between; align-items:center; gap:1rem; flex-wrap:wrap;">
             <div style="display:flex; flex-direction:column; gap:0.25rem;">
@@ -4882,6 +4924,10 @@ function renderSettingsTab(): string {
         <p class="muted" style="margin:0; font-size:0.78rem;">
           Step 1 launches your browser with a persistent Kodiak profile on CDP port 9222 at <span class="mono">https://lumo.proton.me</span>. Log in there, then click Step 2 to extract tokens and restart <span class="mono">lumo-tamer</span>.
         </p>
+        <label class="row-inline" style="gap:0.5rem; font-size:0.84rem; cursor:pointer; margin-top:0.25rem;">
+          <input type="checkbox" id="cfg-stop-lumo-on-exit" ${cfg.stop_lumo_on_exit !== false ? "checked" : ""} />
+          <span>Automatically stop lumo-tamer when Kodiak closes</span>
+        </label>
       </div>
     </section>
 
@@ -5681,7 +5727,7 @@ function renderAboutTab(): string {
         <div style="flex:1; min-width:240px;">
           <div class="row-inline" style="gap:0.75rem; align-items:center; flex-wrap:wrap;">
             <h1 style="margin:0; font-size:1.8rem; font-weight:700; color:var(--md-default-fg-color);">Kodiak</h1>
-            <span class="badge badge--ok" style="font-size:0.85rem;">v1.3.4</span>
+            <span class="badge badge--ok" style="font-size:0.85rem;">v1.3.5</span>
             <button type="button" id="about-check-updates-btn" class="btn btn--sm" ${state.updateChecking ? "disabled" : ""}>
               ${state.updateChecking ? "Checking Updates..." : "Check for Updates"}
             </button>
@@ -5810,7 +5856,7 @@ function renderAboutTab(): string {
             <span><strong>Brand Asset:</strong> Morninglion Industries</span>
           </div>
           <div class="row-inline muted">
-            <span>Kodiak Task Delegation System (v1.3.4)</span>
+            <span>Kodiak Task Delegation System (v1.3.5)</span>
           </div>
         </div>
         <div style="text-align:center; padding-top:1.5rem; border-top:1px solid var(--wiki-border); margin-top:1.25rem;">
@@ -6188,7 +6234,7 @@ function renderQueueDrawer(): string {
   `;
 }
 
-function renderApp(): void {
+function renderApp(pinToBottom = false): void {
   const appEl = document.getElementById("app");
   if (!appEl || !state.config) return;
 
@@ -6275,7 +6321,14 @@ function renderApp(): void {
   // Double RAF to wait for browser layout reflow so scrollHeight calculation does not clamp to 0
   requestAnimationFrame(() => {
     restoreScrollPositions();
-    requestAnimationFrame(restoreScrollPositions);
+    requestAnimationFrame(() => {
+      if (pinToBottom) {
+        const main = document.querySelector(".main-content") as HTMLElement | null;
+        if (main) main.scrollTop = main.scrollHeight;
+      } else {
+        restoreScrollPositions();
+      }
+    });
   });
 
   bindEvents();
@@ -6873,6 +6926,22 @@ function bindEvents(): void {
   });
 
   // Navigation tabs (exiting historical mode if clicking Workbench)
+  document.querySelectorAll<HTMLElement>("[data-suggest]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const text = btn.getAttribute("data-suggest") ?? "";
+      state.promptText = text;
+      const input = document.getElementById("task-prompt-input") as HTMLTextAreaElement | null;
+      if (input) {
+        input.value = text;
+        input.focus();
+      } else {
+        renderApp();
+        const next = document.getElementById("task-prompt-input") as HTMLTextAreaElement | null;
+        next?.focus();
+      }
+    });
+  });
+
   document.querySelectorAll<HTMLElement>("[data-nav]").forEach((btn) => {
     btn.addEventListener("click", () => {
       const target = btn.getAttribute("data-nav") as ActiveTab;
@@ -7052,6 +7121,21 @@ function bindEvents(): void {
   document.getElementById("start-bridge-btn")?.addEventListener("click", handleStartBridge);
   document.getElementById("start-bridge-inline-btn")?.addEventListener("click", handleStartBridge);
 
+  document.getElementById("stop-bridge-btn")?.addEventListener("click", async () => {
+    state.stoppingBridge = true;
+    state.uiBannerError = null;
+    renderApp();
+    try {
+      state.health = await invoke<HealthStatus>("stop_lumo_bridge");
+      state.uiBannerInfo = "Lumo Bridge (lumo-tamer) stopped.";
+    } catch (err) {
+      state.uiBannerError = String(err);
+    } finally {
+      state.stoppingBridge = false;
+      renderApp();
+    }
+  });
+
   // Theme preference buttons
   document.querySelectorAll<HTMLElement>("[data-theme-pref]").forEach((btn) => {
     btn.addEventListener("click", () => {
@@ -7062,8 +7146,8 @@ function bindEvents(): void {
     });
   });
 
-  // Lumo Auth: jump from stage error banner to Settings -> Lumo Auth
-  document.getElementById("stage-reauth-lumo-btn")?.addEventListener("click", async () => {
+  // Lumo Auth: jump from banner/health strip to Settings -> Lumo Auth
+  const openLumoAuthSettings = async () => {
     state.tab = "settings";
     renderApp();
     try {
@@ -7073,6 +7157,29 @@ function bindEvents(): void {
       // ignore
     }
     document.getElementById("lumo-auth-section")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
+  document.getElementById("stage-reauth-lumo-btn")?.addEventListener("click", openLumoAuthSettings);
+  document.getElementById("health-reauth-lumo-btn")?.addEventListener("click", openLumoAuthSettings);
+  document.getElementById("banner-reauth-lumo-btn")?.addEventListener("click", openLumoAuthSettings);
+  document.getElementById("dismiss-lumo-auth-banner-btn")?.addEventListener("click", () => {
+    state.lumoAuthBannerDismissed = true;
+    renderApp();
+  });
+
+  document.getElementById("cfg-stop-lumo-on-exit")?.addEventListener("change", async (e) => {
+    if (!state.config) return;
+    const checked = (e.target as HTMLInputElement).checked;
+    state.config.stop_lumo_on_exit = checked;
+    try {
+      state.config = await invoke<AppConfig>("update_config", { newConfig: state.config });
+      state.uiBannerInfo = checked
+        ? "Enabled automatic lumo-tamer shutdown when Kodiak closes."
+        : "Disabled automatic lumo-tamer shutdown when Kodiak closes.";
+      renderApp();
+    } catch (err) {
+      state.uiBannerError = String(err);
+      renderApp();
+    }
   });
 
   // Lumo Auth: Check status
@@ -7117,6 +7224,7 @@ function bindEvents(): void {
     try {
       state.health = await invoke<HealthStatus>("complete_lumo_auth");
       state.lumoAuthStatus = await invoke<LumoAuthStatus>("check_lumo_auth");
+      state.lumoAuthBannerDismissed = false;
       state.uiBannerInfo = "Lumo tokens extracted and lumo-tamer restarted cleanly.";
     } catch (err) {
       state.uiBannerError = String(err);
@@ -7300,7 +7408,7 @@ function bindEvents(): void {
       STAGE_ORDER.forEach((s) => (state.stages[s] = "idle"));
       const qItems = await invoke<QueueItem[]>("get_queue_items");
       state.queueItems = qItems;
-      renderApp();
+      renderApp(true);
     } catch (err) {
       state.uiBannerError = `Failed to queue task: ${String(err)}`;
       renderApp();
@@ -7502,7 +7610,7 @@ function bindEvents(): void {
     state.runningPipeline = true;
     state.uiBannerError = null;
     state.uiBannerInfo = null;
-    renderApp();
+    renderApp(true);
     try {
       const updated = await fn();
       state.currentTask = updated;
@@ -7769,12 +7877,20 @@ function bindEvents(): void {
     );
   });
 
-  // Copy initial prompt back into the prompt box
+  // Start a fresh task from the first turn's prompt
   document.querySelectorAll<HTMLElement>(".copy-prompt-to-input-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
       const p = btn.getAttribute("data-prompt") ?? "";
       state.promptText = p;
+      state.followupText = "";
+      state.planReviseText = "";
+      state.uncheckedPlanSteps = {};
+      state.expandedRounds = {};
+      state.currentTask = null;
+      state.liveDraft = null;
       state.readOnlyHistorical = false;
+      state.uiBannerError = null;
+      state.stages = { interpret: "idle", execute: "idle", verify: "idle", done: "idle" };
       renderApp();
       const input = document.getElementById("task-prompt-input") as HTMLTextAreaElement | null;
       if (input) {
@@ -8240,6 +8356,7 @@ function bindEvents(): void {
     const cascadeEnabled = (document.getElementById("cfg-cascade-enabled") as HTMLInputElement)?.checked ?? false;
     const cascadeConsent = (document.getElementById("cfg-cascade-consent") as HTMLInputElement)?.checked ?? false;
     const checkForUpdates = (document.getElementById("cfg-check-for-updates") as HTMLInputElement)?.checked ?? false;
+    const stopLumoOnExit = (document.getElementById("cfg-stop-lumo-on-exit") as HTMLInputElement)?.checked ?? true;
 
     state.config.cloud_model = cloudModel || "lumo";
     state.config.tier = cloudTier || "medium";
@@ -8277,6 +8394,7 @@ function bindEvents(): void {
     state.config.cascade.enabled = cascadeEnabled && cascadeConsent;
     state.config.cascade.consent = cascadeConsent;
     state.config.check_for_updates = checkForUpdates;
+    state.config.stop_lumo_on_exit = stopLumoOnExit;
 
     try {
       state.config = await invoke<AppConfig>("update_config", { newConfig: state.config });

@@ -2138,3 +2138,469 @@ dialog.kodiak-dialog::backdrop {
 
 
 
+
+
+/* ==========================================================================
+   Conversational Workbench Layout
+   ========================================================================== */
+
+.conversation-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.7rem 0.9rem;
+  border: 1px solid var(--wiki-border);
+  border-radius: var(--wiki-radius);
+  background: var(--wiki-surface);
+}
+
+.conversation-header__main {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  min-inline-size: 0;
+  flex: 1 1 24rem;
+}
+
+.conversation-header__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  min-inline-size: 0;
+}
+
+.conversation-header__meta {
+  font-size: 0.78rem;
+  color: var(--md-default-fg-color--light);
+}
+
+.conversation-project {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.9rem;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-inline-size: 42ch;
+}
+
+.conversation-posture {
+  font-size: 0.78rem;
+  color: var(--md-default-fg-color--light);
+}
+
+.conversation-task-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-inline-size: 56ch;
+}
+
+.conversation-task-title.is-muted {
+  color: var(--md-default-fg-color--lighter);
+  font-style: italic;
+}
+
+.conversation-header__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.conversation-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 2.2rem 1.25rem;
+  border: 1px dashed var(--wiki-border);
+  border-radius: var(--wiki-radius);
+  background: var(--wiki-surface);
+  text-align: center;
+}
+
+.conversation-empty__mark {
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--wiki-accent);
+}
+
+.conversation-empty__title {
+  margin: 0;
+  font-size: 1.35rem;
+}
+
+.conversation-empty__text {
+  margin: 0;
+  max-inline-size: 56ch;
+  color: var(--md-default-fg-color--light);
+  font-size: 0.9rem;
+}
+
+.conversation-empty__suggestions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.45rem;
+  margin-block-start: 0.35rem;
+}
+
+.suggestion-chip {
+  border: 1px solid var(--wiki-border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--md-default-fg-color);
+  padding: 0.35rem 0.8rem;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+
+.suggestion-chip:hover {
+  border-color: var(--wiki-accent);
+  color: var(--wiki-accent);
+}
+
+.composer-dock {
+  position: sticky;
+  bottom: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  margin-block-start: auto;
+  padding: 0.75rem 0.9rem;
+  border: 1px solid var(--wiki-border);
+  border-radius: var(--wiki-radius);
+  background: var(--wiki-surface);
+  box-shadow: var(--shadow-toolbar);
+}
+
+.composer-context {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.composer-context__project {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  min-inline-size: 0;
+}
+
+.composer-context__toggles {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.composer-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-size: 0.75rem;
+  color: var(--md-default-fg-color--light);
+  cursor: pointer;
+}
+
+.composer-model {
+  font-size: 0.72rem;
+  color: var(--md-default-fg-color--lighter);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-inline-size: 44ch;
+}
+
+.composer-project {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.78rem;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-inline-size: 34ch;
+}
+
+.composer-project-select {
+  max-inline-size: 30ch;
+}
+
+.composer-box {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.composer-box__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+}
+
+.composer-mode {
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--md-default-fg-color--lighter);
+}
+
+.composer-journal {
+  font-size: 0.7rem;
+  color: var(--md-default-fg-color--lighter);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-inline-size: 40ch;
+}
+
+.composer-textarea {
+  inline-size: 100%;
+  min-block-size: 3.2rem;
+  max-block-size: 12rem;
+  resize: vertical;
+}
+
+.composer-box__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.composer-hint {
+  font-size: 0.72rem;
+  color: var(--md-default-fg-color--lighter);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.composer-send {
+  min-inline-size: 5.5rem;
+}
+
+.composer-readonly {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  font-size: 0.85rem;
+  color: var(--md-default-fg-color--light);
+}
+
+.activity-panel {
+  border-style: dashed;
+}
+
+.activity-live-dot {
+  display: inline-block;
+  inline-size: 7px;
+  block-size: 7px;
+  margin-inline-start: 0.35rem;
+  border-radius: 50%;
+  background: var(--wiki-accent);
+  animation: activity-pulse 1.4s ease-in-out infinite;
+}
+
+@keyframes activity-pulse {
+  0%, 100% { opacity: 0.35; }
+  50% { opacity: 1; }
+}
+
+/* ==========================================================================
+   Conversation Layout Refinement
+   ========================================================================== */
+
+.chat-thread {
+  gap: 1.15rem;
+}
+
+.chat-turn {
+  border: none;
+  border-radius: 0;
+  padding: 0;
+  background: transparent;
+}
+
+.chat-turn--user {
+  padding: 0.7rem 0.85rem;
+  border: 1px solid var(--wiki-border);
+  border-radius: var(--wiki-radius);
+  background: var(--wiki-surface-elevated);
+}
+
+.chat-turn--assistant {
+  background: transparent;
+}
+
+.chat-turn__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.chat-turn__body {
+  white-space: pre-wrap;
+  line-height: 1.5;
+}
+
+/* Activity rendered inside the active conversation turn */
+.turn-activity {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  padding: 0.55rem 0.7rem;
+  border: 1px solid var(--wiki-border);
+  border-radius: var(--wiki-radius-sm);
+  background: var(--wiki-surface);
+}
+
+.turn-activity.is-live {
+  border-color: var(--wiki-accent);
+}
+
+.turn-activity__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.78rem;
+}
+
+.turn-activity__stage {
+  color: var(--md-default-fg-color--light);
+}
+
+.turn-activity__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+  margin-inline-start: auto;
+}
+
+.turn-activity__log {
+  max-block-size: 11rem;
+  overflow-y: auto;
+  border: none;
+  padding: 0.35rem 0.45rem;
+  border-radius: var(--wiki-radius-sm);
+  background: var(--wiki-surface-elevated);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.72rem;
+  line-height: 1.45;
+}
+
+.turn-activity__empty {
+  font-size: 0.76rem;
+  color: var(--md-default-fg-color--lighter);
+}
+
+.turn-activity__details summary {
+  cursor: pointer;
+  font-size: 0.76rem;
+  color: var(--md-default-fg-color--light);
+}
+
+.turn-activity__details summary:hover {
+  color: var(--wiki-accent);
+}
+
+/* Composer: textarea plus a single run-options bar */
+.composer-dock {
+  gap: 0.45rem;
+  padding: 0.55rem 0.65rem;
+}
+
+.composer-dock .prompt-wrap {
+  padding: 0.15rem 0.4rem;
+  border: 1px solid var(--wiki-border);
+  border-radius: var(--wiki-radius-sm);
+  background: var(--wiki-surface-elevated);
+}
+
+.composer-dock .prompt-wrap:focus-within {
+  border-color: var(--wiki-accent);
+}
+
+.composer-textarea {
+  border: none;
+  background: transparent;
+  padding: 0.35rem 0.2rem;
+  min-block-size: 3.2rem;
+}
+
+.composer-textarea:focus {
+  box-shadow: none;
+}
+
+.composer-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.45rem;
+}
+
+.composer-run-options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.55rem;
+  min-inline-size: 0;
+}
+
+.composer-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  margin-inline-start: auto;
+}
+
+.composer-toggle {
+  font-size: 0.74rem;
+}
+
+.composer-model {
+  font-size: 0.7rem;
+  max-inline-size: 22ch;
+}
+
+/* Quieter round metadata; the turns already carry the round number */
+.round-toolbar {
+  border: none;
+  background: transparent;
+  padding: 0;
+  margin-bottom: 0.65rem;
+}
+
+@media (max-width: 720px) {
+  .conversation-header__actions {
+    inline-size: 100%;
+  }
+  .composer-run-options {
+    inline-size: 100%;
+  }
+  .composer-actions {
+    inline-size: 100%;
+    justify-content: flex-end;
+  }
+}

@@ -212,6 +212,105 @@ pub async fn check_system_health(cfg: &AppConfig) -> HealthStatus {
     }
 }
 
+/// Stops `lumo-tamer` via `systemctl --user stop lumo-tamer` on Linux.
+pub fn stop_lumo_bridge_service_sync() -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        return Command::new("systemctl")
+            .args(["--user", "stop", "lumo-tamer"])
+            .output()
+            .map(|o| o.status.success())
+            .unwrap_or(false);
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        false
+    }
+}
+
+/// Stops `lumo-tamer` and refreshes system health status.
+pub async fn stop_lumo_bridge_service(cfg: &AppConfig) -> Result<HealthStatus, String> {
+    let _ = stop_lumo_bridge_service_sync();
+    tokio::time::sleep(Duration::from_millis(250)).await;
+    Ok(check_system_health(cfg).await)
+}
+
+fn parse_lumo_systemd_crash_state(show_output: &str) -> bool {
+    let mut active_state = "";
+    let mut sub_state = "";
+    let mut result = "";
+    for line in show_output.lines() {
+        if let Some((key, val)) = line.split_once('=') {
+            let val = val.trim();
+            match key.trim() {
+                "ActiveState" => active_state = val,
+                "SubState" => sub_state = val,
+                "Result" => result = val,
+                _ => {}
+            }
+        }
+    }
+    sub_state == "auto-restart"
+        || active_state == "failed"
+        || (active_state == "activating" && result == "exit-code")
+}
+
+fn journal_indicates_lumo_auth_failure(journal_output: &str) -> bool {
+    let lower = journal_output.to_ascii_lowercase();
+    lower.contains("invalid refresh token")
+        || lower.contains("token expired")
+        || lower.contains("not authenticated")
+        || lower.contains("unauthorized")
+        || (lower.contains("refresh token")
+            && (lower.contains("invalid")
+                || lower.contains("expired")
+                || lower.contains("failed")))
+}
+
+fn detect_lumo_systemd_auth_crash_loop() -> Option<String> {
+    #[cfg(not(target_os = "linux"))]
+    {
+        None
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let show_out = Command::new("systemctl")
+            .args([
+                "--user",
+                "show",
+                "lumo-tamer",
+                "--property=ActiveState,SubState,Result",
+            ])
+            .output()
+            .ok()?;
+        let show_stdout = String::from_utf8_lossy(&show_out.stdout);
+        if !parse_lumo_systemd_crash_state(&show_stdout) {
+            return None;
+        }
+
+        let journal_out = Command::new("journalctl")
+            .args([
+                "--user",
+                "-u",
+                "lumo-tamer",
+                "-n",
+                "20",
+                "--no-pager",
+                "--output=cat",
+            ])
+            .output()
+            .ok()?;
+        let journal_stdout = String::from_utf8_lossy(&journal_out.stdout);
+        if journal_indicates_lumo_auth_failure(&journal_stdout) {
+            return Some(
+                "lumo-tamer.service crash-looping with invalid/expired refresh token; stopped service to save battery."
+                    .to_string(),
+            );
+        }
+        None
+    }
+}
+
 /// Starts `lumo-tamer` strictly via `systemctl --user start lumo-tamer` (§2.1 & §4.1),
 /// then polls `GET /v1/models` until HTTP 200.
 pub async fn start_lumo_bridge_service(cfg: &AppConfig) -> Result<HealthStatus, String> {
@@ -238,6 +337,14 @@ pub async fn start_lumo_bridge_service(cfg: &AppConfig) -> Result<HealthStatus, 
         );
     }
 
+    let auth = check_lumo_auth_status().await;
+    if auth.tamer_found && !auth.authenticated {
+        return Err(format!(
+            "Lumo Bridge requires re-authentication before starting: {}. Use Re-auth Lumo in Settings.",
+            auth.status_text
+        ));
+    }
+
     let _ = Command::new("systemctl")
         .args(["--user", "start", "lumo-tamer"])
         .output()
@@ -252,9 +359,15 @@ pub async fn start_lumo_bridge_service(cfg: &AppConfig) -> Result<HealthStatus, 
         }
     }
 
+    let auth_crash = detect_lumo_systemd_auth_crash_loop();
+    let _ = stop_lumo_bridge_service_sync();
+    if let Some(msg) = auth_crash {
+        return Err(format!("Lumo Bridge failed to start: {msg}"));
+    }
+
     Err(
         "Invoked 'systemctl --user start lumo-tamer', but GET /v1/models did not respond within 8 seconds. \
-        Check 'systemctl --user status lumo-tamer' or journalctl --user -u lumo-tamer."
+        Stopped lumo-tamer to prevent background retries. Check 'systemctl --user status lumo-tamer' or journalctl --user -u lumo-tamer."
             .to_string(),
     )
 }
@@ -338,7 +451,7 @@ pub async fn check_lumo_auth_status() -> LumoAuthStatus {
     )
     .await;
 
-    match res {
+    let mut status = match res {
         Ok(Ok(out)) => {
             let stdout = String::from_utf8_lossy(&out.stdout);
             let stderr = String::from_utf8_lossy(&out.stderr);
@@ -378,7 +491,24 @@ pub async fn check_lumo_auth_status() -> LumoAuthStatus {
             browser_available,
             cdp_reachable,
         },
+    };
+
+    if let Some(crash_msg) = detect_lumo_systemd_auth_crash_loop() {
+        if status.authenticated {
+            status.authenticated = false;
+            if status.status_text.is_empty() {
+                status.status_text = crash_msg;
+            } else {
+                status.status_text = format!("{} ({})", status.status_text, crash_msg);
+            }
+        }
     }
+
+    if status.tamer_found && !status.authenticated {
+        let _ = stop_lumo_bridge_service_sync();
+    }
+
+    status
 }
 
 pub fn launch_lumo_auth_browser() -> Result<String, String> {
@@ -4980,4 +5110,57 @@ pub fn save_and_return_record(record: TaskRecord) -> Result<TaskRecord, String> 
     }
 
     Ok(record)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_parse_lumo_systemd_crash_state() {
+        assert!(parse_lumo_systemd_crash_state(
+            "ActiveState=activating\nSubState=auto-restart\nResult=exit-code\n"
+        ));
+        assert!(parse_lumo_systemd_crash_state(
+            "ActiveState=failed\nSubState=failed\nResult=exit-code\n"
+        ));
+        assert!(parse_lumo_systemd_crash_state(
+            "ActiveState=activating\nSubState=start-pre\nResult=exit-code\n"
+        ));
+        assert!(!parse_lumo_systemd_crash_state(
+            "ActiveState=active\nSubState=running\nResult=success\n"
+        ));
+        assert!(!parse_lumo_systemd_crash_state(
+            "ActiveState=inactive\nSubState=dead\nResult=success\n"
+        ));
+    }
+
+    #[test]
+    fn test_journal_indicates_lumo_auth_failure() {
+        assert!(journal_indicates_lumo_auth_failure(
+            "Error: Invalid refresh token\n"
+        ));
+        assert!(journal_indicates_lumo_auth_failure(
+            "Authentication failed: Token expired"
+        ));
+        assert!(journal_indicates_lumo_auth_failure(
+            "Refresh token exchange failed with status 401"
+        ));
+        assert!(!journal_indicates_lumo_auth_failure(
+            "Starting lumo-tamer API Server...\nListening on 127.0.0.1:3003"
+        ));
+    }
+
+    #[test]
+    fn test_app_config_stop_lumo_on_exit_default_and_toml_compat() {
+        let def = AppConfig::default();
+        assert!(def.stop_lumo_on_exit);
+
+        let parsed: AppConfig = toml::from_str("cloud_model = \"lumo\"\n").unwrap();
+        assert!(parsed.stop_lumo_on_exit);
+
+        let disabled: AppConfig =
+            toml::from_str("cloud_model = \"lumo\"\nstop_lumo_on_exit = false\n").unwrap();
+        assert!(!disabled.stop_lumo_on_exit);
+    }
 }

@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.3.5] — 2026-12-04
+
+### Added
+
+- **Automatic `lumo-tamer` Shutdown on Exit (`src-tauri/src/config.rs`, `src-tauri/src/lib.rs`, `src-tauri/src/pipeline.rs`, `src/main.ts`)**:
+  - Added `stop_lumo_on_exit` (defaulting to `true`) in `AppConfig`, hooked into `tauri::RunEvent::Exit` to stop `lumo-tamer` when Kodiak closes.
+  - Added the `Automatically stop lumo-tamer when Kodiak closes` checkbox in **Settings -> Lumo Bridge Authentication** and an on-demand **Stop Bridge** button (`stop_lumo_bridge`) in the Health Strip.
+- **Startup Lumo Auth Verification (`src/main.ts`, `src-tauri/src/pipeline.rs`)**:
+  - Added an automatic one-shot `check_lumo_auth` probe on application load, surfacing a dismissible **Lumo Bridge Authentication Needed** banner and a **Needs Re-auth** + **Re-auth Lumo** shortcut in the Health Strip when tokens are invalid or expired.
+- **BenchBear v1.2.0 Inventory Export & Clipboard Copy (`BenchBear/`)**:
+  - Added Markdown, CSV, and JSON inventory export and clipboard copy support synced from BenchBear v1.2.0.
+
+### Changed
+
+- **Conversational Workbench Layout (`src/main.ts`, `src/theme.css`)**:
+  - Refined conversational thread styling, header metadata layout, and workbench visual hierarchy.
+
+### Fixed
+
+- **Systemd `lumo-tamer.service` Crash-Loop Battery Drain (`src-tauri/src/pipeline.rs`)**:
+  - Added `systemctl --user show` + `journalctl --user -u lumo-tamer` inspection (`parse_lumo_systemd_crash_state`, `journal_indicates_lumo_auth_failure`) to detect crash-looping refresh-token failures, automatically stop `lumo-tamer.service` when unauthenticated or when startup health polling times out, and block `start_lumo_bridge` until re-authenticated.
+
 ## [1.3.4] — 2026-11-27
 
 ### Added

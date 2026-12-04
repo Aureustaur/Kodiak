@@ -41,7 +41,8 @@ use pipeline::{
     run_interpret_stage, run_interpret_stage_with_context, run_interpret_stage_with_provider,
     run_shell_command_bounded, run_single_step_with_events, run_verify_stage,
     run_verify_stage_with_provider, save_and_return_record, start_lumo_bridge_service,
-    start_wiki_service, stop_wiki_service, sync_wiki_catalog_service, CloudErrorKind,
+    start_wiki_service, stop_lumo_bridge_service, stop_lumo_bridge_service_sync,
+    stop_wiki_service, sync_wiki_catalog_service, CloudErrorKind,
     CreateProjectOrFolderRequest, CreateProjectOrFolderResult, CreateTargetKind,
     ExecuteStageOptions, HealthStatus, LumoAuthStatus, ProjectCreationContext, ProviderTestResult,
     RescanResult, StageProvider, WikiSetupInfo, WikiSetupPayload, WikiStatusDetails,
@@ -117,6 +118,12 @@ async fn check_health(state: State<'_, AppState>) -> Result<HealthStatus, String
 async fn start_lumo_bridge(state: State<'_, AppState>) -> Result<HealthStatus, String> {
     let cfg = state.config.lock().map_err(|e| e.to_string())?.clone();
     start_lumo_bridge_service(&cfg).await
+}
+
+#[tauri::command]
+async fn stop_lumo_bridge(state: State<'_, AppState>) -> Result<HealthStatus, String> {
+    let cfg = state.config.lock().map_err(|e| e.to_string())?.clone();
+    stop_lumo_bridge_service(&cfg).await
 }
 
 #[tauri::command]
@@ -3506,7 +3513,7 @@ pub fn run() {
         active_cancel: AtomicBool::new(false),
     };
 
-    tauri::Builder::default()
+    let app = tauri::Builder::default()
         .manage(app_state)
         .setup(|app| {
             let handle = app.handle().clone();
@@ -3522,6 +3529,7 @@ pub fn run() {
             set_cruise_control,
             check_health,
             start_lumo_bridge,
+            stop_lumo_bridge,
             check_lumo_auth,
             launch_lumo_login_browser,
             complete_lumo_auth,
@@ -3591,8 +3599,22 @@ pub fn run() {
             launch_downloaded_installer,
             skip_update_version,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running Kodiak tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building Kodiak tauri application");
+
+    app.run(|app_handle, event| {
+        if let tauri::RunEvent::Exit = event {
+            let should_stop = app_handle
+                .state::<AppState>()
+                .config
+                .lock()
+                .map(|cfg| cfg.stop_lumo_on_exit)
+                .unwrap_or(true);
+            if should_stop {
+                let _ = stop_lumo_bridge_service_sync();
+            }
+        }
+    });
 }
 
 #[cfg(test)]

@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.3.6] — 2026-12-06
+
+### Added
+
+- **BenchBear v1.3.0 Category Dropdowns, Inline Creation & Auto-SKU Sync (`BenchBear/src/ui_page.html`, `BenchBear/src/web.rs`, `BenchBear/docs/extra.js`)**:
+  - Replaced text/datalist inputs in the Add/Edit Part modal for `Category *`, `Location / Bin`, and `Primary Supplier` with `<select>` dropdowns supporting inline `+ Add new ...` creation, `Enter`/`Escape` dialog handling, category slug normalization, and auto-commit on save.
+  - Added `GET /api/parts/next-sku` (`next_sku_handler`) to auto-generate SKUs on open in Add mode and keep SKU prefixes synchronized when changing categories.
+- **BenchBear Category Audit & Bulk Reclassification (`BenchBear/src/db.rs`, `BenchBear/src/web.rs`, `BenchBear/src/scrape.rs`, `BenchBear/src/ui_page.html`)**:
+  - Added `GET /api/parts/audit-categories` and `POST /api/parts/reclassify` backed by `Database::update_part_categories()` and `classify_part_category_with_reason()` (compatibility-clause stripping, word-boundary matching, and expanded sensor/module/audio/RF/charger/relay/hardware rules).
+  - Added the **Audit Categories** modal (`#catAuditDialog`) in the Inventory toolbar to review flagged mismatches, inspect classification reasons, override any target category, and apply updates atomically.
+- **BenchBear Existing-Part Duplicate Detection & Stock Merge (`BenchBear/src/ui_page.html`)**:
+  - Added live multi-signal duplicate detection across SKU, normalized Product URL / Amazon ASIN, Supplier SKU, MPN, and Part Name / IC model tokens, surfacing `#pfDupBanner` with **`+ Add <qty> to Stock`**, **`Edit <SKU>`**, and **`Ignore & Keep as New`** actions plus a save-time confirmation guard.
+- **BenchBear Dev Live UI Reload Hook (`BenchBear/src/ui.rs`)**:
+  - Added optional `BENCHBEAR_UI_HTML` template reading so local development edits to `ui_page.html` reflect immediately on refresh without rebuilding.
+
+### Changed
+
+- **BenchBear Compact Full-Page UI Revamp & Modal Productivity (`BenchBear/src/ui_page.html`)**:
+  - Streamlined the topbar (`44px` sticky header with clickable **Low** filter pill), unified tabs and scanner into `.app-nav`, consolidated the Inventory filter toolbar onto a single row with `/` search shortcut, compressed the Inventory table to 7 columns with inline stock steppers, added clickable valuation drill-downs, and made the Label Studio preview sticky.
+  - Widened the 4-column Add/Edit Part modal grid and added external URL quick-open buttons, bidirectional qty/cost sync, image drag-and-drop and clipboard paste, **Save & Add Another**, and package/project datalists.
+
 ## [1.3.5] — 2026-12-04
 
 ### Added

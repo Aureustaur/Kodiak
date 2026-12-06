@@ -55,6 +55,9 @@ pub async fn run_server(host: String, port: u16, cfg: AppConfig, db: Arc<Databas
             "/api/parts/fetch-url",
             post(fetch_url_handler).layer(DefaultBodyLimit::max(8 * 1024 * 1024)),
         )
+        .route("/api/parts/next-sku", get(next_sku_handler))
+        .route("/api/parts/audit-categories", get(audit_categories_handler))
+        .route("/api/parts/reclassify", post(reclassify_parts_handler))
         .route(
             "/api/parts/:sku",
             get(get_part_handler)
@@ -186,6 +189,93 @@ async fn list_parts_handler(
         )
         .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     Ok(Json(parts))
+}
+
+#[derive(Deserialize)]
+struct NextSkuQuery {
+    category: Option<String>,
+}
+
+async fn next_sku_handler(
+    State(st): State<AppState>,
+    Query(q): Query<NextSkuQuery>,
+) -> ApiResult<Json<serde_json::Value>> {
+    let raw = q.category.as_deref().unwrap_or("microcontrollers");
+    let category = crate::db::normalize_category(raw);
+    let suggested_sku = st
+        .db
+        .next_sku_for_category(&category)
+        .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    Ok(Json(serde_json::json!({
+        "category": category,
+        "suggested_sku": suggested_sku
+    })))
+}
+
+async fn audit_categories_handler(
+    State(st): State<AppState>,
+) -> ApiResult<Json<serde_json::Value>> {
+    let parts = st
+        .db
+        .list_parts(None, None, None, None, false)
+        .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let mut mismatch_count = 0usize;
+    let items: Vec<serde_json::Value> = parts
+        .iter()
+        .map(|p| {
+            let (suggested_category, reason) =
+                scrape::classify_part_category_with_reason(&p.name, &p.spec, &p.description);
+            let mismatch = p.category != suggested_category;
+            if mismatch {
+                mismatch_count += 1;
+            }
+            serde_json::json!({
+                "sku": p.sku,
+                "name": p.name,
+                "spec": p.spec,
+                "current_category": p.category,
+                "suggested_category": suggested_category,
+                "reason": reason,
+                "mismatch": mismatch
+            })
+        })
+        .collect();
+    Ok(Json(serde_json::json!({
+        "total_parts": items.len(),
+        "mismatch_count": mismatch_count,
+        "items": items
+    })))
+}
+
+#[derive(Deserialize)]
+struct ReclassifyItem {
+    sku: String,
+    category: String,
+}
+
+#[derive(Deserialize)]
+struct ReclassifyReq {
+    updates: Vec<ReclassifyItem>,
+}
+
+async fn reclassify_parts_handler(
+    State(st): State<AppState>,
+    Json(req): Json<ReclassifyReq>,
+) -> ApiResult<Json<serde_json::Value>> {
+    if req.updates.is_empty() {
+        return Err(err_resp(StatusCode::BAD_REQUEST, "No updates provided"));
+    }
+    let pairs: Vec<(String, String)> = req
+        .updates
+        .into_iter()
+        .map(|u| (u.sku, u.category))
+        .collect();
+    let updated = st
+        .db
+        .update_part_categories(&pairs)
+        .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let _ = export::sync_portable(&st.db, &st.cfg);
+    Ok(Json(serde_json::json!({ "updated": updated })))
 }
 
 async fn create_part_handler(

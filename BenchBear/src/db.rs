@@ -763,6 +763,36 @@ impl Database {
         Ok(affected > 0)
     }
 
+    pub fn update_part_categories(&self, updates: &[(String, String)]) -> Result<usize> {
+        let now = now_iso();
+        let mut updated = 0usize;
+        let mut applied: Vec<(String, String)> = Vec::new();
+        {
+            let mut conn = self.conn.lock().unwrap();
+            let tx = conn.transaction()?;
+            for (sku, raw_cat) in updates {
+                let sku_clean = sku.trim();
+                if sku_clean.is_empty() {
+                    continue;
+                }
+                let cat = normalize_category(raw_cat);
+                let affected = tx.execute(
+                    "UPDATE parts SET category = ?1, updated_at = ?2 WHERE UPPER(sku) = UPPER(?3)",
+                    params![cat, now, sku_clean],
+                )?;
+                if affected > 0 {
+                    updated += affected;
+                    applied.push((sku_clean.to_uppercase(), cat));
+                }
+            }
+            tx.commit()?;
+        }
+        if updated > 0 {
+            self.append_audit("reclassify_parts", serde_json::json!({"updated": updated, "changes": applied}));
+        }
+        Ok(updated)
+    }
+
     pub fn adjust_stock(&self, sku: &str, req: &AdjustStockReq) -> Result<Part> {
         let now = now_iso();
         let (old_qty, new_qty, canonical_sku) = {

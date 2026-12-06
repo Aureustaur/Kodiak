@@ -9,102 +9,168 @@
   color-scheme: dark;
   --header-bg: #a42600;
   --header-dark: #7a1c00;
-  --bg: #171a21;
-  --surface: #1f2022;
-  --surface-2: #26282c;
-  --border: rgba(140,145,155,0.22);
-  --text: #e2e4e9;
-  --muted: #9aa0aa;
+  --bg: #12151b;
+  --surface: #1a1d24;
+  --surface-2: #22262f;
+  --border: rgba(148,163,184,0.16);
+  --border-strong: rgba(148,163,184,0.32);
+  --text: #e6e8ee;
+  --muted: #94a0b2;
   --accent: #e06338;
   --accent-soft: #f07449;
-  --accent-fill: #a82800;
-  --accent-fill-hover: #bf3000;
+  --accent-fill: #b8320a;
+  --accent-fill-hover: #cf3a0e;
   --ok: #34d399;
   --warn: #fbbf24;
   --bad: #f87171;
   --sans: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
   --mono: "JetBrains Mono", "Fira Code", ui-monospace, SFMono-Regular, Menlo, monospace;
 }
-*{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--text);font-family:var(--sans);font-size:15.5px;line-height:1.5;font-variant-numeric:tabular-nums}
+*{box-sizing:border-box;scrollbar-width:thin;scrollbar-color:rgba(148,163,184,0.28) transparent}
+body{margin:0;background:var(--bg);color:var(--text);font-family:var(--sans);font-size:14px;line-height:1.45;font-variant-numeric:tabular-nums}
 a{color:var(--accent-soft);text-decoration:none}
 a:hover{text-decoration:underline}
-.topbar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:14px;padding:10px 24px;background:var(--header-bg);color:#f0eeeb;border-bottom:1px solid rgba(0,0,0,0.25);box-shadow:0 2px 10px rgba(0,0,0,0.35)}
-.brand{display:flex;align-items:center;gap:12px}
-.brand-logo{height:38px;width:auto;filter:brightness(0) invert(0.95);display:block}
-.brand h1{margin:0;font-size:1.55rem;font-weight:800;letter-spacing:-0.02em;color:#f5f3f0;line-height:1.1}
-.brand small{color:rgba(240,238,235,0.82);display:block;font-size:.8rem;margin-top:2px}
-.stats-pills{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
-.pill{background:var(--header-dark);border:1px solid rgba(255,255,255,0.16);color:#f0eeeb;border-radius:999px;padding:5px 12px;font-size:.84rem;font-weight:600}
+.topbar{position:sticky;top:0;z-index:40;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;padding:6px 16px;min-height:44px;background:var(--header-bg);color:#f5f3f0;border-bottom:1px solid rgba(0,0,0,0.3);box-shadow:0 2px 8px rgba(0,0,0,0.32)}
+.brand{display:flex;align-items:center;gap:8px}
+.brand-logo{height:24px;width:auto;filter:brightness(0) invert(0.95);display:block}
+.brand h1{margin:0;font-size:1.12rem;font-weight:800;letter-spacing:-0.02em;color:#f5f3f0;line-height:1.1}
+.stats-pills{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.pill{background:var(--header-dark);border:1px solid rgba(255,255,255,0.16);color:#f0eeeb;border-radius:999px;padding:3px 9px;font-size:.78rem;font-weight:600;white-space:nowrap}
 .pill b{color:#fff}
 .pill.warn b{color:#fecaca}
-.topbar .btn,.topbar button{background:var(--header-dark);border-color:rgba(255,255,255,0.22);color:#f0eeeb}
+.pill.clickable{cursor:pointer;transition:border-color .15s ease,background .15s ease}
+.pill.clickable:hover{border-color:#fff}
+.topbar .btn,.topbar button{background:var(--header-dark);border-color:rgba(255,255,255,0.22);color:#f0eeeb;padding:4px 10px;font-size:.8rem}
 .topbar .btn:hover,.topbar button:hover{background:#8a2000;border-color:#fff;color:#fff}
-.embed-strip{display:none;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;margin-bottom:12px;padding:8px 12px;background:var(--surface);border:1px solid var(--border);border-radius:8px}
+.embed-strip{display:none;flex-wrap:wrap;gap:6px;align-items:center;justify-content:space-between;margin-bottom:8px;padding:5px 10px;background:var(--surface);border:1px solid var(--border);border-radius:8px}
 .embed-strip .pill{background:var(--surface-2);border-color:var(--border);color:var(--text)}
 .embed-strip .pill.warn b{color:var(--bad)}
+.embed-strip .btn,.embed-strip button{padding:4px 9px;font-size:.79rem}
 body.embedded .topbar{display:none}
 body.embedded .embed-strip{display:flex}
-body.embedded .container{max-width:100%;padding:8px 6px}
-body.embedded .card{padding:12px}
-body.embedded th,body.embedded td{padding:7px 8px;font-size:.88rem}
-.container{max-width:min(98vw,1800px);margin:0 auto;padding:18px 24px}
-.scan-bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:12px 14px;margin-bottom:14px}
-.scan-bar input[type="text"]{flex:1;min-width:240px}
-input,select,textarea{background:var(--surface-2);color:var(--text);border:1px solid var(--border);border-radius:6px;padding:8px 12px;font-family:var(--sans);font-size:.93rem}
-select{-webkit-appearance:none;appearance:none;background-color:var(--surface-2);color:var(--text);padding-right:30px;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 4.5L6 8l3.5-3.5' stroke='%239aa0aa' stroke-width='1.6' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 10px center;cursor:pointer}
+body.embedded .container{max-width:100%;padding:6px 8px 14px}
+body.embedded .card{padding:10px 12px}
+body.embedded th,body.embedded td{padding:6px 8px;font-size:.84rem}
+.container{max-width:min(98vw,1800px);margin:0 auto;padding:10px 16px 20px}
+input,select,textarea{background:var(--surface-2);color:var(--text);border:1px solid var(--border);border-radius:6px;padding:6px 10px;font-family:var(--sans);font-size:.86rem}
+select{-webkit-appearance:none;appearance:none;background-color:var(--surface-2);color:var(--text);padding-right:28px;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 4.5L6 8l3.5-3.5' stroke='%239aa0aa' stroke-width='1.6' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 9px center;cursor:pointer}
 select option{background:var(--surface-2);color:var(--text)}
-input:focus,select:focus,textarea:focus{outline:1px solid var(--accent)}
-button,.btn{background:var(--surface-2);color:var(--text);border:1px solid var(--border);border-radius:6px;padding:8px 12px;font-family:var(--sans);font-size:.92rem;font-weight:600;cursor:pointer;display:inline-flex;align-items:center;gap:6px;transition:border-color .15s ease,background .15s ease}
-button:hover,.btn:hover{border-color:var(--accent-soft);color:#fff}
+input:focus,select:focus,textarea:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 2px rgba(224,99,56,0.28)}
+button,.btn{background:var(--surface-2);color:var(--text);border:1px solid var(--border);border-radius:6px;padding:6px 11px;font-family:var(--sans);font-size:.85rem;font-weight:600;line-height:1.25;cursor:pointer;display:inline-flex;align-items:center;gap:5px;transition:border-color .15s ease,background .15s ease,color .15s ease}
+button:hover,.btn:hover{border-color:var(--accent-soft);color:#fff;text-decoration:none}
 .btn-primary{background:var(--accent-fill);border-color:var(--accent-fill);color:#f5f3f0}
 .btn-primary:hover{background:var(--accent-fill-hover);border-color:var(--accent-soft);color:#fff}
-.btn-sm{padding:4px 9px;font-size:.82rem}
+.btn-sm{padding:3px 8px;font-size:.78rem}
 .btn-danger{border-color:#7f1d1d;color:var(--bad)}
-.tabs{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:14px;border-bottom:1px solid var(--border);padding-bottom:8px}
-.tab-btn{background:transparent;border:1px solid transparent;padding:9px 16px;border-radius:6px;color:var(--muted);font-size:.96rem}
+.btn-ghost-danger{background:transparent;border-color:transparent;color:var(--muted);padding:3px 6px;font-size:.85rem;line-height:1}
+.btn-ghost-danger:hover{color:var(--bad);border-color:rgba(248,113,113,0.4);background:rgba(127,29,29,0.25)}
+.app-nav{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 12px;border-bottom:1px solid var(--border);padding-bottom:6px;margin-bottom:10px}
+.tabs{display:flex;flex-wrap:wrap;gap:4px;align-items:center;margin:0;padding:0;border:0}
+.tab-btn{background:transparent;border:1px solid transparent;padding:6px 11px;border-radius:6px;color:var(--muted);font-size:.86rem;font-weight:600}
+.tab-btn:hover{color:var(--text);background:rgba(255,255,255,0.04);border-color:transparent}
 .tab-btn.active{background:var(--surface-2);border-color:var(--border);color:#fff;box-shadow:inset 0 -2px 0 var(--accent)}
-.card{background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:16px;margin-bottom:16px}
-.grid-2{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px}
-.grid-4{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin-bottom:16px}
-.kpi{background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:14px}
-.kpi .label{font-size:.78rem;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
-.kpi .val{font-size:1.65rem;font-weight:700;color:#fff;margin-top:4px}
-.toolbar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:12px}
-table{width:100%;border-collapse:collapse;font-size:.95rem}
-th,td{border-bottom:1px solid var(--border);padding:10px 12px;text-align:left;vertical-align:middle}
-th{background:var(--surface-2);color:#b5bac4;font-size:.82rem;text-transform:uppercase;letter-spacing:.03em;position:sticky;top:0}
-tr:hover td{background:rgba(224,99,56,0.06)}
+.scan-inline{display:flex;flex-wrap:wrap;align-items:center;gap:5px;flex:1 1 320px;justify-content:flex-end;max-width:600px}
+.scan-inline select,.scan-inline input,.scan-inline button,.scan-inline .btn{height:30px;padding:0 8px;font-size:.81rem}
+.scan-inline select{padding-right:24px}
+.scan-inline input[type="text"]{flex:1 1 160px;min-width:140px}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:12px 14px;margin-bottom:12px}
+.grid-2{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:12px}
+.grid-4{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px;margin-bottom:12px}
+.kpi{background:var(--surface);border:1px solid var(--border);border-radius:9px;padding:10px 14px}
+.kpi .label{font-size:.74rem;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+.kpi .val{font-size:1.38rem;font-weight:700;color:#fff;margin-top:2px}
+.toolbar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:10px}
+.inv-toolbar input[type="text"]{flex:1 1 180px;min-width:160px;height:32px;padding:0 10px;font-size:.84rem}
+.inv-toolbar select{height:32px;padding:0 26px 0 9px;font-size:.82rem;max-width:150px;text-overflow:ellipsis}
+.inv-toolbar button,.inv-toolbar .btn{height:32px;padding:0 10px;font-size:.82rem}
+.chip-toggle{display:inline-flex;align-items:center;gap:5px;height:32px;padding:0 9px;border-radius:6px;border:1px solid var(--border);background:var(--surface-2);font-size:.81rem;color:var(--muted);cursor:pointer;user-select:none;white-space:nowrap}
+.chip-toggle input{margin:0;accent-color:var(--accent)}
+.chip-toggle:has(input:checked){border-color:rgba(248,113,113,0.55);background:rgba(127,29,29,0.28);color:#fecaca}
+.count-pill{font-size:.78rem;color:var(--muted);padding:0 4px;white-space:nowrap}
+.table-wrap{overflow-x:auto;margin:0 -2px}
+table{width:100%;border-collapse:collapse;font-size:.86rem}
+th,td{border-bottom:1px solid var(--border);padding:7px 9px;text-align:left;vertical-align:middle}
+th{background:var(--surface-2);color:var(--muted);font-size:.72rem;font-weight:700;text-transform:uppercase;letter-spacing:.04em;border-bottom:1px solid var(--border-strong);position:sticky;top:0;z-index:2;white-space:nowrap}
+tr:hover td{background:rgba(224,99,56,0.055)}
+.num{text-align:right;white-space:nowrap}
+.center{text-align:center}
+.clickable-row{cursor:pointer}
 .mono{font-family:var(--mono)}
-.badge{display:inline-block;padding:3px 8px;border-radius:999px;font-size:.78rem;font-weight:700;background:var(--surface-2);border:1px solid var(--border)}
+.badge{display:inline-block;padding:2px 7px;border-radius:999px;font-size:.74rem;font-weight:700;background:var(--surface-2);border:1px solid var(--border)}
 .badge-ok{color:var(--ok);border-color:#065f46;background:#064e3b44}
 .badge-bad{color:var(--bad);border-color:#7f1d1d;background:#7f1d1d44}
 .badge-warn{color:var(--warn);border-color:#78350f;background:#78350f44}
-.toast{position:fixed;bottom:18px;right:18px;z-index:9999;background:#1f2937;border:1px solid var(--accent);color:#fff;padding:11px 16px;border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.45);display:none;max-width:460px;font-size:.92rem}
-.cam-box{display:none;margin-top:10px;padding:12px;background:var(--surface-2);border:1px solid var(--border);border-radius:8px;align-items:center;gap:12px}
+.toast{position:fixed;bottom:18px;right:18px;z-index:9999;background:#1f2937;border:1px solid var(--accent);color:#fff;padding:10px 14px;border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.45);display:none;max-width:460px;font-size:.88rem}
+.cam-box{display:none;margin:0 0 10px 0;padding:10px 12px;background:var(--surface-2);border:1px solid var(--border);border-radius:8px;align-items:center;gap:12px}
 .cam-box.open{display:flex;flex-wrap:wrap}
-video{max-width:300px;border-radius:6px;border:1px solid var(--border);background:#000}
+video{max-width:280px;border-radius:6px;border:1px solid var(--border);background:#000}
 dialog{background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:10px;padding:0;max-width:920px;width:96vw;max-height:calc(100vh - 20px);overflow:hidden;margin:auto}
 dialog[open]{display:flex;flex-direction:column}
 dialog>form{display:flex;flex-direction:column;min-height:0;flex:1 1 auto;overflow:hidden}
 dialog::backdrop{background:rgba(0,0,0,.74)}
 .dialog-header{display:flex;align-items:center;justify-content:space-between;padding:12px 18px;border-bottom:1px solid var(--border);flex:0 0 auto}
-.dialog-header h3{margin:0;font-size:1.15rem;color:#f5f3f0}
+.dialog-header h3{margin:0;font-size:1.1rem;color:#f5f3f0}
 .dialog-body{flex:1 1 auto;min-height:0;overflow-y:auto;padding:12px 18px}
 .dialog-footer{flex:0 0 auto;background:var(--surface-2);padding:10px 18px;border-top:1px solid var(--border);display:flex;justify-content:flex-end;gap:8px;z-index:2}
 .modal-error{margin:0 18px 10px;padding:9px 12px;border-radius:7px;background:rgba(127,29,29,0.38);border:1px solid #ef4444;color:#fecaca;font-size:.86rem}
 .field-invalid{border-color:#ef4444 !important;box-shadow:0 0 0 1px rgba(239,68,68,0.45)}
 kbd{background:var(--surface);border:1px solid var(--border);border-radius:4px;padding:1px 5px;font-family:var(--mono);font-size:.76rem;color:var(--text)}
 .form-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(195px,1fr));gap:8px;margin:8px 0}
+#partDialog .form-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px 10px;margin:10px 0}
+#partDialog .field-span-2{grid-column:span 2}
+@media (max-width:780px){#partDialog .form-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:500px){#partDialog .form-grid{grid-template-columns:1fr}#partDialog .field-span-2{grid-column:span 1}}
+.input-with-btn{display:flex;gap:5px;align-items:stretch}
+.input-with-btn input,.input-with-btn select{flex:1;min-width:0}
+.input-with-btn .btn-inline{padding:4px 8px;font-size:.78rem;white-space:nowrap;flex:0 0 auto}
+.inline-add-row{display:flex;gap:5px;align-items:center;margin-top:5px}
+.inline-add-row input{flex:1;min-width:0;padding:5px 8px;font-size:.84rem}
+.field-hint{font-size:.74rem;color:var(--muted);margin-top:3px;line-height:1.3}
+.field-hint.warn{color:var(--warn)}
+.img-preview-box.drag-over{border-color:var(--accent);background:rgba(224,99,56,0.12)}
+.dup-banner{background:rgba(120,53,15,0.28);border:1px solid rgba(251,191,36,0.55);border-radius:8px;padding:9px 11px;margin-bottom:10px;font-size:.83rem}
+.dup-banner.is-high{background:rgba(127,29,29,0.32);border-color:rgba(248,113,113,0.6)}
+.dup-banner-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;font-weight:700;color:var(--warn)}
+.dup-banner.is-high .dup-banner-head{color:#fecaca}
+.dup-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 10px;padding:5px 0;border-top:1px solid rgba(148,163,184,0.14)}
+.dup-row-info{flex:1 1 260px;min-width:0}
+.dup-row-actions{display:flex;gap:5px;align-items:center;flex-wrap:wrap}
+.audit-mismatch td{background:rgba(251,191,36,0.05)}
 dialog .field input,dialog .field select,dialog .field textarea{padding:6px 9px;font-size:.88rem}
 dialog .field select{padding-right:28px}
 .field label{display:block;font-size:.8rem;color:var(--muted);margin-bottom:4px}
 .field input,.field select,.field textarea{width:100%}
-.label-stage{background:#f3f4f6;padding:20px;border-radius:8px;display:flex;align-items:center;justify-content:center;min-height:200px;border:1px dashed #6b7280}
+.label-studio-grid{display:grid;grid-template-columns:minmax(360px,1.15fr) minmax(300px,0.85fr);gap:12px;align-items:start}
+@media (max-width:900px){.label-studio-grid{grid-template-columns:1fr}}
+.label-preview-sticky{position:sticky;top:56px}
+.sub-panel{background:var(--surface-2);border:1px solid var(--border);border-radius:8px;padding:10px 12px;margin-top:10px}
+.label-stage{background:#f3f4f6;padding:18px;border-radius:8px;display:flex;align-items:center;justify-content:center;min-height:190px;border:1px dashed #6b7280}
 .label-stage svg{box-shadow:0 4px 16px rgba(0,0,0,.25);max-width:100%;height:auto}
 .hidden{display:none}
-.name-cell{display:flex;align-items:center;gap:10px}
-.part-thumb{width:44px;height:44px;object-fit:contain;background:#0e1015;border:1px solid var(--border);border-radius:6px;flex:0 0 auto;cursor:zoom-in}
+.name-cell{display:flex;align-items:center;gap:9px;min-width:0}
+.part-thumb{width:36px;height:36px;object-fit:contain;background:#0e1015;border:1px solid var(--border);border-radius:6px;flex:0 0 auto;cursor:zoom-in}
+.part-title-row{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.cat-tag{display:inline-block;font-size:.7rem;color:var(--muted);background:rgba(148,163,184,0.1);border:1px solid var(--border);border-radius:4px;padding:0 5px;line-height:1.5;margin-top:2px;cursor:pointer}
+.cat-tag:hover{border-color:var(--accent);color:var(--text)}
+.pkg-tag{display:inline-block;font-size:.69rem;font-family:var(--mono);color:var(--muted);background:var(--surface-2);border:1px solid var(--border);border-radius:4px;padding:0 5px;line-height:1.45;white-space:nowrap}
+.desc-snippet{font-size:.76rem;color:var(--muted);max-width:clamp(180px,28vw,420px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:1px}
+.qty-cell{display:flex;flex-direction:column;align-items:center;gap:2px}
+.qty-stepper{display:inline-flex;align-items:center;border:1px solid var(--border);border-radius:6px;background:var(--surface-2);overflow:hidden}
+.qty-stepper button{border:0;border-radius:0;background:transparent;padding:2px 7px;font-size:.82rem;font-weight:700;color:var(--muted);min-width:24px;justify-content:center}
+.qty-stepper button:hover{background:rgba(255,255,255,0.08);color:#fff}
+.qty-stepper .qty-val{min-width:28px;text-align:center;font-weight:700;font-size:.86rem;padding:0 3px}
+.qty-stepper.is-low{border-color:rgba(248,113,113,0.5);background:rgba(127,29,29,0.22)}
+.qty-stepper.is-low .qty-val{color:var(--bad)}
+.qty-min{font-size:.7rem;color:var(--muted)}
+.cost-cell{line-height:1.3}
+.cost-unit{font-weight:600}
+.cost-ext{font-size:.74rem;color:var(--muted)}
+.sup-cell{max-width:155px}
+.sup-name{font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sup-mpn{font-size:.74rem;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row-actions{display:inline-flex;flex-wrap:nowrap;gap:4px;align-items:center;justify-content:flex-end}
+.pinout-pill-btn{color:var(--ok);border-color:rgba(52,211,153,0.35);background:rgba(6,78,59,0.25)}
+.date-meta{font-size:.7rem;color:var(--muted);display:block;margin-top:2px}
 .img-slots{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px;margin:8px 0}
 .img-slot{background:var(--surface-2);border:1px solid var(--border);border-radius:8px;padding:9px;display:flex;flex-direction:column;gap:6px}
 .img-slot-head{display:flex;align-items:center;justify-content:space-between;font-size:.8rem;color:var(--muted);font-weight:600}
@@ -120,9 +186,6 @@ dialog .field select{padding-right:28px}
 .pinout-badge{display:inline-block;padding:2px 6px;border-radius:999px;font-size:.68rem;font-weight:700;background:#064e3b88;color:#34d399;border:1px solid #065f46;align-self:flex-start}
 #imgLightbox{max-width:1060px}
 #imgLightbox img{max-width:100%;max-height:76vh;object-fit:contain;display:block;margin:0 auto;background:#0b0d11;border-radius:6px;border:1px solid var(--border)}
-.desc-snippet{font-size:.78rem;color:var(--muted);max-width:clamp(160px,20vw,320px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px}
-.row-actions{display:flex;flex-wrap:wrap;gap:4px;align-items:center}
-.date-meta{font-size:.72rem;color:var(--muted);display:block;margin-top:2px}
 .cost-calc-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end;margin-top:8px;padding-top:8px;border-top:1px solid var(--border)}
 .cost-calc-field{display:flex;flex-direction:column;gap:2px}
 .cost-calc-field label{font-size:.74rem;color:var(--muted)}
@@ -152,19 +215,16 @@ dialog .field select{padding-right:28px}
 <header class="topbar">
   <div class="brand">
     <img src="/assets/logo.png" alt="BenchBear" class="brand-logo" />
-    <div>
-      <h1>BenchBear</h1>
-      <small>Inventory, Bin Locations, Suppliers, BOM Costs &amp; Thermal Barcodes</small>
-    </div>
+    <h1>BenchBear</h1>
   </div>
   <div class="stats-pills">
     <span class="pill" id="statSkus">SKUs: <b>-</b></span>
     <span class="pill" id="statUnits">Units: <b>-</b></span>
     <span class="pill" id="statValue">Value: <b>$-</b></span>
-    <span class="pill warn" id="statLow">Low Stock: <b>-</b></span>
-    <a class="btn" id="wikiHomeLink" href="#">Project Explorer</a>
+    <span class="pill warn clickable" id="statLow" onclick="toggleLowStockFilter()" title="Click to filter low stock">Low: <b>-</b></span>
+    <a class="btn" id="wikiHomeLink" href="#">Explorer</a>
+    <button type="button" onclick="openExportModal()">Export</button>
     <button type="button" id="checkUpdateBtn" onclick="openUpdateCheck(true)">Updates</button>
-    <button type="button" onclick="openExportModal()">Export / Download</button>
   </div>
 </header>
 
@@ -174,37 +234,46 @@ dialog .field select{padding-right:28px}
       <span class="pill" id="eStatSkus">SKUs: <b>-</b></span>
       <span class="pill" id="eStatUnits">Units: <b>-</b></span>
       <span class="pill" id="eStatValue">Value: <b>$-</b></span>
-      <span class="pill warn" id="eStatLow">Low Stock: <b>-</b></span>
+      <span class="pill warn clickable" id="eStatLow" onclick="toggleLowStockFilter()" title="Click to filter low stock">Low: <b>-</b></span>
     </div>
-    <div style="display:flex;gap:8px;align-items:center">
+    <div style="display:flex;gap:6px;align-items:center">
       <button type="button" id="embedUpdateBtn" onclick="openUpdateCheck(true)">Updates</button>
-      <button type="button" onclick="openExportModal()">Export / Download</button>
-      <a class="btn" id="embedOpenFullLink" href="/" target="_blank" rel="noopener">Open Fullscreen</a>
+      <button type="button" onclick="openExportModal()">Export</button>
+      <a class="btn" id="embedOpenFullLink" href="/" target="_blank" rel="noopener">Fullscreen ↗</a>
     </div>
   </div>
-  <section class="scan-bar" aria-label="Barcode scanner and quick lookup">
-    <strong>Scanner:</strong>
-    <select id="scanMode">
-      <option value="lookup">Lookup / Jump</option>
-      <option value="checkin">Check-In (+1)</option>
-      <option value="checkout">Check-Out (-1)</option>
-      <option value="move">Move to Bin</option>
-      <option value="inspect">Inspect Bin</option>
-    </select>
-    <select id="scanMoveTarget" class="hidden" aria-label="Target bin for move mode"></select>
-    <input type="text" id="scanInput" placeholder="Scan 1D/2D barcode (SKU:..., BIN:..., DigiKey/LCSC bag) or type SKU/MPN and press Enter..." autofocus />
-    <button type="button" class="btn-primary" onclick="handleScanSubmit()">Go</button>
-    <button type="button" onclick="toggleCamera()">Camera Scan</button>
-    <label class="btn" style="margin:0">
-      Scan Image
-      <input type="file" id="scanImageFile" accept="image/*" style="display:none" onchange="handleScanFile(event)" />
-    </label>
-  </section>
+
+  <div class="app-nav">
+    <nav class="tabs" role="tablist">
+      <button type="button" class="tab-btn active" data-tab="inventory" onclick="switchTab('inventory')">Inventory</button>
+      <button type="button" class="tab-btn" data-tab="locations" onclick="switchTab('locations')">Locations &amp; Bins</button>
+      <button type="button" class="tab-btn" data-tab="suppliers" onclick="switchTab('suppliers')">Suppliers &amp; Costs</button>
+      <button type="button" class="tab-btn" data-tab="boms" onclick="switchTab('boms')">Project BOMs</button>
+      <button type="button" class="tab-btn" data-tab="labels" onclick="switchTab('labels')">Label Studio</button>
+    </nav>
+    <section class="scan-inline" aria-label="Barcode scanner and quick lookup">
+      <select id="scanMode" aria-label="Scanner mode">
+        <option value="lookup">Lookup</option>
+        <option value="checkin">Check-In (+1)</option>
+        <option value="checkout">Check-Out (-1)</option>
+        <option value="move">Move Bin</option>
+        <option value="inspect">Inspect Bin</option>
+      </select>
+      <select id="scanMoveTarget" class="hidden" aria-label="Target bin for move mode"></select>
+      <input type="text" id="scanInput" placeholder="Scan barcode or SKU/MPN..." autofocus />
+      <button type="button" class="btn-primary" onclick="handleScanSubmit()">Go</button>
+      <button type="button" onclick="toggleCamera()" title="Scan with camera">Cam</button>
+      <label class="btn" style="margin:0" title="Scan barcode from image file">
+        Img
+        <input type="file" id="scanImageFile" accept="image/*" style="display:none" onchange="handleScanFile(event)" />
+      </label>
+    </section>
+  </div>
 
   <div id="camBox" class="cam-box">
     <video id="camVideo" autoplay playsinline muted></video>
     <div>
-      <div id="camStatus" style="font-size:.85rem;color:var(--muted)">Initializing camera...</div>
+      <div id="camStatus" style="font-size:.84rem;color:var(--muted)">Initializing camera...</div>
       <div style="margin-top:8px;display:flex;gap:8px">
         <button type="button" onclick="captureFrameNow()">Capture Frame</button>
         <button type="button" class="btn-danger" onclick="stopCamera()">Stop Camera</button>
@@ -212,23 +281,14 @@ dialog .field select{padding-right:28px}
     </div>
   </div>
 
-  <nav class="tabs" role="tablist">
-    <button type="button" class="tab-btn active" data-tab="inventory" onclick="switchTab('inventory')">Inventory</button>
-    <button type="button" class="tab-btn" data-tab="locations" onclick="switchTab('locations')">Locations &amp; Bins</button>
-    <button type="button" class="tab-btn" data-tab="suppliers" onclick="switchTab('suppliers')">Suppliers &amp; Costs</button>
-    <button type="button" class="tab-btn" data-tab="boms" onclick="switchTab('boms')">Project BOMs</button>
-    <button type="button" class="tab-btn" data-tab="labels" onclick="switchTab('labels')">Label Studio</button>
-  </nav>
-
   <!-- TAB 1: INVENTORY -->
   <section id="tab-inventory" class="tab-panel">
     <div class="card">
-      <div class="toolbar">
-        <input type="text" id="invSearch" placeholder="Filter by SKU, name, spec, description, MPN, location, supplier..." oninput="onFilterChanged()" style="flex:1;min-width:220px" />
-        <button type="button" id="invClearBtn" class="btn-sm" onclick="clearInventoryFilters()" title="Clear search and filters">Clear</button>
-        <select id="invCatFilter" onchange="onFilterChanged()"><option value="">All Categories</option></select>
-        <select id="invLocFilter" onchange="onFilterChanged()"><option value="">All Locations</option></select>
-        <select id="invSupFilter" onchange="onFilterChanged()"><option value="">All Suppliers</option></select>
+      <div class="toolbar inv-toolbar">
+        <input type="text" id="invSearch" placeholder="Search SKU, name, spec, MPN, bin... (press /)" oninput="onFilterChanged()" />
+        <select id="invCatFilter" onchange="onFilterChanged()" aria-label="Filter by category"><option value="">All Categories</option></select>
+        <select id="invLocFilter" onchange="onFilterChanged()" aria-label="Filter by location"><option value="">All Bins</option></select>
+        <select id="invSupFilter" onchange="onFilterChanged()" aria-label="Filter by supplier"><option value="">All Suppliers</option></select>
         <select id="invSort" onchange="onFilterChanged()" aria-label="Sort parts">
           <option value="">Sort: Category / SKU</option>
           <option value="created_desc">Date Added (Newest)</option>
@@ -241,18 +301,22 @@ dialog .field select{padding-right:28px}
           <option value="qty_desc">Qty (High to Low)</option>
           <option value="value_desc">Value (High to Low)</option>
         </select>
-        <label style="display:flex;align-items:center;gap:5px;font-size:.84rem">
-          <input type="checkbox" id="invLowOnly" onchange="onFilterChanged()" /> Low Stock Only
+        <label class="chip-toggle">
+          <input type="checkbox" id="invLowOnly" onchange="onFilterChanged()" /> Low Stock
         </label>
-        <button type="button" onclick="openExportModal()" title="Download inventory sheet (Markdown, CSV, JSON)">Download Sheet</button>
-        <button type="button" class="btn-primary" onclick="openPartModal(null)">+ Add Part</button>
+        <button type="button" id="invClearBtn" class="btn-sm hidden" onclick="clearInventoryFilters()" title="Clear search and filters">Clear</button>
+        <span id="invCountBadge" class="count-pill"></span>
+        <div style="display:flex;gap:6px;margin-left:auto">
+          <button type="button" onclick="openCategoryAuditModal()" title="Re-check existing parts to verify they are in the right category">Audit Categories</button>
+          <button type="button" class="btn-primary" onclick="openPartModal(null)">+ Add Part</button>
+        </div>
       </div>
-      <div style="overflow-x:auto">
+      <div class="table-wrap">
         <table>
           <thead>
             <tr>
-              <th>SKU</th><th>Part &amp; Spec</th><th>Pkg</th><th>Qty</th><th>Min</th>
-              <th>Unit Cost</th><th>Value</th><th>Location</th><th>Supplier / MPN</th><th>Actions</th>
+              <th>SKU</th><th>Part &amp; Spec</th><th class="center">Stock</th>
+              <th class="num">Cost / Value</th><th>Bin</th><th>Supplier / MPN</th><th class="num">Actions</th>
             </tr>
           </thead>
           <tbody id="invTbody"></tbody>
@@ -265,17 +329,18 @@ dialog .field select{padding-right:28px}
   <section id="tab-locations" class="tab-panel hidden">
     <div class="card">
       <div class="toolbar">
-        <strong style="margin-right:auto">Storage Locations &amp; Bins</strong>
+        <strong>Storage Locations &amp; Bins</strong>
+        <span id="locCountBadge" class="count-pill" style="margin-right:auto"></span>
         <button type="button" onclick="printSelectedBinLabels()">Print Selected Bin Labels (PDF)</button>
         <button type="button" class="btn-primary" onclick="openLocModal(null)">+ Add Location</button>
       </div>
-      <div style="overflow-x:auto">
+      <div class="table-wrap">
         <table>
           <thead>
             <tr>
               <th><input type="checkbox" id="locSelectAll" onclick="toggleAllBinChecks(this.checked)" /></th>
               <th>Code</th><th>Name</th><th>Area / Rack / Drawer</th><th>Barcode</th>
-              <th>SKUs</th><th>Units</th><th>Bin Value</th><th>Actions</th>
+              <th class="num">SKUs</th><th class="num">Units</th><th class="num">Bin Value</th><th class="num">Actions</th>
             </tr>
           </thead>
           <tbody id="locTbody"></tbody>
@@ -289,12 +354,16 @@ dialog .field select{padding-right:28px}
     <div class="grid-4" id="valKpis"></div>
     <div class="grid-2">
       <div class="card">
-        <h3 style="margin-top:0">Value by Category</h3>
-        <table><thead><tr><th>Category</th><th>SKUs</th><th>Units</th><th>Value</th><th>Low</th></tr></thead><tbody id="valCatBody"></tbody></table>
+        <h3 style="margin:0 0 8px;font-size:.95rem">Value by Category</h3>
+        <div class="table-wrap">
+          <table><thead><tr><th>Category</th><th class="num">SKUs</th><th class="num">Units</th><th class="num">Value</th><th class="num">Low</th></tr></thead><tbody id="valCatBody"></tbody></table>
+        </div>
       </div>
       <div class="card">
-        <h3 style="margin-top:0">Value by Location</h3>
-        <table><thead><tr><th>Location</th><th>SKUs</th><th>Units</th><th>Value</th></tr></thead><tbody id="valLocBody"></tbody></table>
+        <h3 style="margin:0 0 8px;font-size:.95rem">Value by Location</h3>
+        <div class="table-wrap">
+          <table><thead><tr><th>Location</th><th class="num">SKUs</th><th class="num">Units</th><th class="num">Value</th></tr></thead><tbody id="valLocBody"></tbody></table>
+        </div>
       </div>
     </div>
     <div class="card">
@@ -302,33 +371,36 @@ dialog .field select{padding-right:28px}
         <strong style="margin-right:auto">Suppliers &amp; Vendors</strong>
         <button type="button" class="btn-primary" onclick="openSupplierModal(null)">+ Add Supplier</button>
       </div>
-      <div style="overflow-x:auto">
+      <div class="table-wrap">
         <table>
-          <thead><tr><th>Name</th><th>Currency</th><th>Lead Time</th><th>SKUs</th><th>Stock Value</th><th>Website</th><th>Shipping Notes</th><th>Actions</th></tr></thead>
+          <thead><tr><th>Name</th><th>Currency</th><th class="num">Lead Time</th><th class="num">SKUs</th><th class="num">Stock Value</th><th>Website</th><th>Shipping Notes</th><th class="num">Actions</th></tr></thead>
           <tbody id="supTbody"></tbody>
         </table>
       </div>
     </div>
     <div class="card">
-      <h3 style="margin-top:0">Low-Stock Reorder Sheet (Grouped by Supplier)</h3>
+      <h3 style="margin:0 0 8px;font-size:.95rem">Low-Stock Reorder Sheet (Grouped by Supplier)</h3>
       <div id="reorderBox"></div>
     </div>
   </section>
 
   <!-- TAB 4: PROJECT BOMS -->
   <section id="tab-boms" class="tab-panel hidden">
-    <div class="toolbar">
-      <strong style="margin-right:auto">Project Bills of Materials &amp; Cost Rollup</strong>
-      <button type="button" class="btn-primary" onclick="openBomModal()">+ Create / Update BOM</button>
+    <div class="card" style="padding:10px 14px">
+      <div class="toolbar" style="margin-bottom:0">
+        <strong>Project Bills of Materials &amp; Cost Rollup</strong>
+        <span id="bomCountBadge" class="count-pill" style="margin-right:auto"></span>
+        <button type="button" class="btn-primary" onclick="openBomModal()">+ Create / Update BOM</button>
+      </div>
     </div>
     <div id="bomsContainer"></div>
   </section>
 
   <!-- TAB 5: LABEL STUDIO -->
   <section id="tab-labels" class="tab-panel hidden">
-    <div class="grid-2">
+    <div class="label-studio-grid">
       <div class="card">
-        <h3 style="margin-top:0">Thermal Label Designer</h3>
+        <h3 style="margin:0 0 8px;font-size:.98rem">Thermal Label Designer</h3>
         <div class="form-grid">
           <div class="field">
             <label>Label Kind</label>
@@ -354,7 +426,7 @@ dialog .field select{padding-right:28px}
             <select id="lblPreset" onchange="onLabelPresetChanged()"></select>
           </div>
         </div>
-        <div style="background:var(--surface-2);border:1px solid var(--border);border-radius:8px;padding:10px;margin-top:8px">
+        <div class="sub-panel">
           <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end">
             <div class="field" style="min-width:95px">
               <label>Size Unit</label>
@@ -374,15 +446,15 @@ dialog .field select{padding-right:28px}
             <span id="lblDimSummary" style="font-size:.8rem;color:var(--muted);align-self:center;margin-left:auto"></span>
           </div>
         </div>
-        <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:12px">
+        <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:10px">
           <button type="button" class="btn-primary" onclick="printCurrentLabel()">Print Thermal Label</button>
           <button type="button" onclick="downloadCurrentLabelPdf()">Download Vector PDF</button>
           <button type="button" onclick="downloadCurrentLabelSvg()">Download SVG</button>
           <button type="button" onclick="downloadCurrentLabelPng()">Download 203-DPI PNG</button>
         </div>
-        <div style="background:var(--surface-2);border:1px solid var(--border);border-radius:8px;padding:10px;margin-top:12px">
+        <div class="sub-panel">
           <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px">
-            <strong style="font-size:.9rem">Direct Phomemo M110 / M120 / M200 / M220 Print (Driverless)</strong>
+            <strong style="font-size:.86rem">Direct Phomemo M110 / M120 / M200 / M220 Print (Driverless)</strong>
             <button type="button" class="btn-sm" onclick="scanPhomemoDevices()">Scan Printers</button>
           </div>
           <div class="form-grid" style="margin:0 0 8px 0">
@@ -408,18 +480,18 @@ dialog .field select{padding-right:28px}
               <input id="phomemoCopies" type="number" min="1" max="50" value="1" />
             </div>
           </div>
-          <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
+          <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center">
             <button type="button" class="btn-primary" onclick="printToPhomemo()">Print to Phomemo</button>
             <button type="button" onclick="downloadCurrentPhomemoRaw()">Download Raw .phomemo</button>
-            <span id="phomemoStatus" style="font-size:.82rem;color:var(--muted)"></span>
+            <span id="phomemoStatus" style="font-size:.8rem;color:var(--muted)"></span>
           </div>
-          <div style="font-size:.76rem;color:var(--muted);margin-top:6px">
+          <div style="font-size:.74rem;color:var(--muted);margin-top:6px">
             Linux: <code>/dev/usb/lp0</code> or <code>/dev/rfcomm0</code> &nbsp;|&nbsp; macOS: <code>/dev/cu.Phomemo*</code> &nbsp;|&nbsp; Windows: <code>COM3</code>
           </div>
         </div>
       </div>
-      <div class="card">
-        <h3 style="margin-top:0">Live 1:1 Vector Preview</h3>
+      <div class="card label-preview-sticky">
+        <h3 style="margin:0 0 8px;font-size:.98rem">Live 1:1 Vector Preview</h3>
         <div id="lblPreviewStage" class="label-stage">Select a part or bin to preview...</div>
       </div>
     </div>
@@ -467,23 +539,71 @@ dialog .field select{padding-right:28px}
           <span id="pfCalcSummary" class="cost-calc-summary"></span>
         </div>
       </div>
+      <div id="pfDupBanner" class="dup-banner hidden" role="alert"></div>
       <div class="form-grid">
-        <div class="field"><label>SKU *</label><input name="sku" id="pfSku" required /></div>
-        <div class="field"><label>Category *</label><input name="category" id="pfCat" value="microcontrollers" list="catList" required /></div>
-        <div class="field"><label>Part Name *</label><input name="name" id="pfName" required /></div>
-        <div class="field"><label>Value / Spec</label><input name="spec" id="pfSpec" /></div>
-        <div class="field"><label>Package / Footprint</label><input name="package" id="pfPkg" /></div>
-        <div class="field"><label>Quantity</label><input name="qty" id="pfQty" type="number" min="0" value="1" /></div>
+        <div class="field">
+          <label>SKU *</label>
+          <div class="input-with-btn">
+            <input name="sku" id="pfSku" required oninput="onSkuManualInput()" placeholder="e.g. MCU-001" />
+            <button type="button" id="pfSkuAutoBtn" class="btn-inline" onclick="refreshSuggestedSku(true)" title="Generate next available SKU for selected category">Auto</button>
+          </div>
+          <div id="pfSkuHint" class="field-hint hidden"></div>
+        </div>
+        <div class="field">
+          <label>Category *</label>
+          <select name="category" id="pfCat" required onchange="onPartCategorySelectChange()"></select>
+          <div id="pfCatNewRow" class="inline-add-row hidden">
+            <input type="text" id="pfCatNewInput" placeholder="e.g. power-supply" onkeydown="onInlineAddKeydown(event, 'cat')" />
+            <button type="button" class="btn-sm btn-primary" onclick="confirmInlineAdd('cat')">Add</button>
+            <button type="button" class="btn-sm" onclick="cancelInlineAdd('cat')" title="Cancel">✕</button>
+          </div>
+        </div>
+        <div class="field field-span-2"><label>Part Name *</label><input name="name" id="pfName" required oninput="scheduleDupCheck()" placeholder="e.g. BME280 3.3V Temp/Humidity/Pressure Sensor" /></div>
+
+        <div class="field field-span-2"><label>Value / Spec</label><input name="spec" id="pfSpec" placeholder="e.g. 3.3V I2C/SPI, 10kΩ 1%, 16MB Flash" /></div>
+        <div class="field"><label>Package / Footprint</label><input name="package" id="pfPkg" list="pkgList" placeholder="e.g. Module, 0805, SOT-23" /></div>
+        <div class="field">
+          <label>Location / Bin</label>
+          <select name="location_code" id="pfLoc" onchange="onPartLocationSelectChange()"></select>
+          <div id="pfLocNewRow" class="inline-add-row hidden">
+            <input type="text" id="pfLocNewInput" placeholder="e.g. BIN-B2" onkeydown="onInlineAddKeydown(event, 'loc')" />
+            <button type="button" class="btn-sm btn-primary" onclick="confirmInlineAdd('loc')">Add</button>
+            <button type="button" class="btn-sm" onclick="cancelInlineAdd('loc')" title="Cancel">✕</button>
+          </div>
+        </div>
+
+        <div class="field"><label>Quantity</label><input name="qty" id="pfQty" type="number" min="0" value="1" oninput="onDirectQtyOrCostChanged()" /></div>
         <div class="field"><label>Min Stock</label><input name="min_qty" id="pfMin" type="number" min="0" value="1" /></div>
-        <div class="field"><label>Unit Cost ($)</label><input name="unit_cost" id="pfCost" type="number" step="0.01" min="0" value="0.00" /></div>
-        <div class="field"><label>Location / Bin</label><input name="location_code" id="pfLoc" list="locList" placeholder="e.g. BIN-A1" /></div>
-        <div class="field"><label>Primary Supplier</label><input name="supplier_name" id="pfSup" list="supList" placeholder="e.g. DigiKey" /></div>
-        <div class="field"><label>MPN (Manufacturer Part #)</label><input name="mpn" id="pfMpn" /></div>
-        <div class="field"><label>Supplier SKU</label><input name="supplier_sku" id="pfSupSku" /></div>
-        <div class="field"><label>Product URL</label><input name="product_url" id="pfUrl" /></div>
-        <div class="field"><label>Datasheet URL</label><input name="datasheet_url" id="pfDsUrl" /></div>
-        <div class="field"><label>Projects</label><input name="projects_tags" id="pfProj" value="-" /></div>
+        <div class="field"><label>Unit Cost ($)</label><input name="unit_cost" id="pfCost" type="number" step="0.01" min="0" value="0.00" oninput="onDirectQtyOrCostChanged()" /></div>
+        <div class="field">
+          <label>Primary Supplier</label>
+          <select name="supplier_name" id="pfSup" onchange="onPartSupplierSelectChange()"></select>
+          <div id="pfSupNewRow" class="inline-add-row hidden">
+            <input type="text" id="pfSupNewInput" placeholder="e.g. Mouser" onkeydown="onInlineAddKeydown(event, 'sup')" />
+            <button type="button" class="btn-sm btn-primary" onclick="confirmInlineAdd('sup')">Add</button>
+            <button type="button" class="btn-sm" onclick="cancelInlineAdd('sup')" title="Cancel">✕</button>
+          </div>
+        </div>
+
+        <div class="field"><label>MPN (Manufacturer Part #)</label><input name="mpn" id="pfMpn" oninput="scheduleDupCheck()" /></div>
+        <div class="field"><label>Supplier SKU</label><input name="supplier_sku" id="pfSupSku" oninput="scheduleDupCheck()" /></div>
+        <div class="field"><label>Projects</label><input name="projects_tags" id="pfProj" list="projList" placeholder="e.g. rover-v2" /></div>
         <div class="field"><label>Custom Barcode (optional)</label><input name="barcode_value" id="pfBarcode" placeholder="Defaults to SKU:<SKU>" /></div>
+
+        <div class="field field-span-2">
+          <label>Product URL</label>
+          <div class="input-with-btn">
+            <input name="product_url" id="pfUrl" type="url" placeholder="https://..." oninput="updateUrlLinkBtns(); scheduleDupCheck()" />
+            <a id="pfUrlOpen" class="btn btn-inline hidden" target="_blank" rel="noopener" title="Open Product URL">↗</a>
+          </div>
+        </div>
+        <div class="field field-span-2">
+          <label>Datasheet URL</label>
+          <div class="input-with-btn">
+            <input name="datasheet_url" id="pfDsUrl" type="url" placeholder="https://..." oninput="updateUrlLinkBtns()" />
+            <a id="pfDsUrlOpen" class="btn btn-inline hidden" target="_blank" rel="noopener" title="Open Datasheet URL">↗</a>
+          </div>
+        </div>
       </div>
       <div class="field"><label>Description (scraped / searchable &amp; used by Kodiak)</label><textarea name="description" id="pfDesc" rows="3" placeholder="Key specs, features, interfaces, pin details..."></textarea></div>
       <div class="field"><label>Notes</label><textarea name="notes" id="pfNotes" rows="1"></textarea></div>
@@ -493,11 +613,15 @@ dialog .field select{padding-right:28px}
             <span>Part Photo</span>
             <button type="button" class="btn-sm" onclick="clearPartImageSlot('part')">Clear</button>
           </div>
-          <div class="img-preview-box" id="pfPartPreview">No photo selected</div>
+          <div class="img-preview-box" id="pfPartPreview"
+               ondragover="event.preventDefault();this.classList.add('drag-over')"
+               ondragleave="this.classList.remove('drag-over')"
+               ondrop="handlePartImageDrop('part', event)">No photo selected (drop image here)</div>
           <div class="img-slot-actions">
             <label class="btn-sm" style="cursor:pointer;display:inline-block;background:var(--surface);border:1px solid var(--border)">
               Upload File<input type="file" id="pfPartFile" accept="image/*" style="display:none" onchange="onPartFilePicked('part', this)" />
             </label>
+            <button type="button" class="btn-sm" onclick="pastePartImageFromClipboard('part')" title="Paste image from clipboard">Paste</button>
             <span id="pfPartCaption" style="color:var(--muted)"></span>
           </div>
         </div>
@@ -506,11 +630,15 @@ dialog .field select{padding-right:28px}
             <span>Pinout / Wiring Diagram</span>
             <button type="button" class="btn-sm" onclick="clearPartImageSlot('pinout')">Clear</button>
           </div>
-          <div class="img-preview-box" id="pfPinoutPreview">No pinout selected</div>
+          <div class="img-preview-box" id="pfPinoutPreview"
+               ondragover="event.preventDefault();this.classList.add('drag-over')"
+               ondragleave="this.classList.remove('drag-over')"
+               ondrop="handlePartImageDrop('pinout', event)">No pinout selected (drop image here)</div>
           <div class="img-slot-actions">
             <label class="btn-sm" style="cursor:pointer;display:inline-block;background:var(--surface);border:1px solid var(--border)">
               Upload File<input type="file" id="pfPinoutFile" accept="image/*" style="display:none" onchange="onPartFilePicked('pinout', this)" />
             </label>
+            <button type="button" class="btn-sm" onclick="pastePartImageFromClipboard('pinout')" title="Paste image from clipboard">Paste</button>
             <span id="pfPinoutCaption" style="color:var(--muted)"></span>
           </div>
         </div>
@@ -526,7 +654,8 @@ dialog .field select{padding-right:28px}
     <div id="pfFormError" class="modal-error hidden" role="alert"></div>
     <div class="dialog-footer">
       <button type="button" onclick="document.getElementById('partDialog').close()">Cancel</button>
-      <button type="submit" class="btn-primary">Save Part</button>
+      <button type="button" id="pfSaveAnotherBtn" onclick="savePartForm(event, true)">Save &amp; Add Another</button>
+      <button type="submit" id="pfSaveBtn" class="btn-primary">Save Part</button>
     </div>
   </form>
 </dialog>
@@ -706,9 +835,39 @@ dialog .field select{padding-right:28px}
   </div>
 </dialog>
 
-<datalist id="catList"></datalist>
-<datalist id="locList"></datalist>
-<datalist id="supList"></datalist>
+<!-- CATEGORY AUDIT MODAL -->
+<dialog id="catAuditDialog" style="max-width:960px">
+  <div class="dialog-header">
+    <h3>Category Audit</h3>
+    <button type="button" class="btn-sm" onclick="document.getElementById('catAuditDialog').close()" aria-label="Close">Close</button>
+  </div>
+  <div class="dialog-body">
+    <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px">
+      <div id="catAuditSummary" style="font-size:.86rem;color:var(--muted)">Checking parts...</div>
+      <label class="chip-toggle" style="height:28px">
+        <input type="checkbox" id="catAuditShowAll" onchange="renderCategoryAuditRows()" /> Show all parts
+      </label>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th><input type="checkbox" id="catAuditCheckAll" onclick="toggleAllCatAuditChecks(this.checked)" /></th>
+            <th>SKU</th><th>Part</th><th>Current</th><th>New Category</th><th>Reason</th>
+          </tr>
+        </thead>
+        <tbody id="catAuditTbody"></tbody>
+      </table>
+    </div>
+  </div>
+  <div class="dialog-footer">
+    <button type="button" onclick="document.getElementById('catAuditDialog').close()">Cancel</button>
+    <button type="button" id="catAuditApplyBtn" class="btn-primary" onclick="applyCategoryAudit()">Apply Selected</button>
+  </div>
+</dialog>
+
+<datalist id="pkgList"></datalist>
+<datalist id="projList"></datalist>
 <div id="toast" class="toast"></div>
 
 <script>
@@ -807,6 +966,20 @@ document.getElementById("pfImportUrl").addEventListener("keydown", (e) => {
   }
 });
 
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "/" || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (document.querySelector("dialog[open]")) return;
+  const tag = (document.activeElement && document.activeElement.tagName) || "";
+  if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || document.activeElement?.isContentEditable) return;
+  e.preventDefault();
+  switchTab("inventory");
+  const search = document.getElementById("invSearch");
+  if (search) {
+    search.focus();
+    search.select();
+  }
+});
+
 function showModalError(msg, targetDlg) {
   const dlg = targetDlg || document.querySelector("dialog[open]");
   if (!dlg) return false;
@@ -895,13 +1068,94 @@ function updateHeaderStats() {
   document.getElementById("statSkus").innerHTML = "SKUs: <b>" + v.total_skus + "</b>";
   document.getElementById("statUnits").innerHTML = "Units: <b>" + v.total_units + "</b>";
   document.getElementById("statValue").innerHTML = "Value: <b>$" + v.total_value.toFixed(2) + "</b>";
-  document.getElementById("statLow").innerHTML = "Low Stock: <b>" + v.low_stock_skus + "</b>";
+  document.getElementById("statLow").innerHTML = "Low: <b>" + v.low_stock_skus + "</b>";
   const eS = document.getElementById("eStatSkus");
   if (eS) {
     eS.innerHTML = "SKUs: <b>" + v.total_skus + "</b>";
     document.getElementById("eStatUnits").innerHTML = "Units: <b>" + v.total_units + "</b>";
     document.getElementById("eStatValue").innerHTML = "Value: <b>$" + v.total_value.toFixed(2) + "</b>";
-    document.getElementById("eStatLow").innerHTML = "Low Stock: <b>" + v.low_stock_skus + "</b>";
+    document.getElementById("eStatLow").innerHTML = "Low: <b>" + v.low_stock_skus + "</b>";
+  }
+}
+
+const DEFAULT_CATEGORIES = ["microcontrollers", "sensors-modules", "passives", "connectors", "hardware"];
+const DEFAULT_PACKAGES = ["Module", "SMD", "THT", "0402", "0603", "0805", "1206", "SOT-23", "TO-92", "TO-220", "DIP-8", "SOIC-8", "QFN", "LQFP", "Breakout"];
+const customModalOptions = { categories: new Set(), locations: new Set(), suppliers: new Set() };
+const partModalState = { isEdit: false, skuAuto: true, prevCat: "microcontrollers", prevLoc: "", prevSup: "", skuReqId: 0, dupDismissedKey: "" };
+let dupCheckTimer = null;
+const catAuditState = { items: [], selected: new Map() };
+
+function normalizeCategorySlug(raw) {
+  return String(raw || "")
+    .trim()
+    .replace(/\.md$/i, "")
+    .toLowerCase()
+    .replace(/[\s_]+/g, "-")
+    .replace(/-+/g, "-")
+    .replace(/^-+|-+$/g, "");
+}
+
+function getAllCategories() {
+  const set = new Set(DEFAULT_CATEGORIES);
+  for (const p of state.parts) {
+    if (p.category) set.add(p.category);
+  }
+  for (const c of customModalOptions.categories) {
+    if (c) set.add(c);
+  }
+  return [...set].sort();
+}
+
+function populatePartFormSelects() {
+  const catSel = document.getElementById("pfCat");
+  if (catSel) {
+    const prev = catSel.value;
+    const cats = getAllCategories();
+    catSel.innerHTML =
+      cats.map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join("") +
+      `<option value="__new__">+ Add new category...</option>`;
+    if (prev && prev !== "__new__" && cats.includes(prev)) catSel.value = prev;
+  }
+
+  const locSel = document.getElementById("pfLoc");
+  if (locSel) {
+    const prev = locSel.value;
+    const seen = new Set();
+    let opts = `<option value="">(Unassigned)</option>`;
+    for (const l of state.locations) {
+      seen.add(l.code);
+      const label = l.name && l.name !== l.code ? `${l.code} — ${l.name}` : l.code;
+      opts += `<option value="${esc(l.code)}">${esc(label)}</option>`;
+    }
+    for (const c of [...customModalOptions.locations].sort()) {
+      if (c && !seen.has(c)) {
+        seen.add(c);
+        opts += `<option value="${esc(c)}">${esc(c)} (new)</option>`;
+      }
+    }
+    opts += `<option value="__new__">+ Add new location...</option>`;
+    locSel.innerHTML = opts;
+    if (prev && prev !== "__new__" && seen.has(prev)) locSel.value = prev;
+  }
+
+  const supSel = document.getElementById("pfSup");
+  if (supSel) {
+    const prev = supSel.value;
+    const seen = new Set();
+    let opts = `<option value="">(None)</option>`;
+    for (const s of state.suppliers) {
+      seen.add(s.name);
+      opts += `<option value="${esc(s.name)}">${esc(s.name)}</option>`;
+    }
+    for (const c of [...customModalOptions.suppliers].sort()) {
+      if (c && !seen.has(c)) {
+        seen.add(c);
+        opts += `<option value="${esc(c)}">${esc(c)} (new)</option>`;
+      }
+    }
+    opts += `<option value="__new__">+ Add new supplier...</option>`;
+    supSel.innerHTML = opts;
+    if (prev && prev !== "__new__" && seen.has(prev)) supSel.value = prev;
   }
 }
 
@@ -914,7 +1168,6 @@ function populateSelects() {
     catSel.value = prevCat;
     pendingRestoredFilters.cat = "";
   }
-  document.getElementById("catList").innerHTML = cats.map(c => `<option value="${esc(c)}">`).join("");
 
   const locSel = document.getElementById("invLocFilter");
   const prevLoc = pendingRestoredFilters.loc || locSel.value;
@@ -923,7 +1176,6 @@ function populateSelects() {
     locSel.value = prevLoc;
     pendingRestoredFilters.loc = "";
   }
-  document.getElementById("locList").innerHTML = state.locations.map(l => `<option value="${esc(l.code)}">`).join("");
 
   const moveSel = document.getElementById("scanMoveTarget");
   const prevMove = moveSel.value;
@@ -937,7 +1189,30 @@ function populateSelects() {
     supSel.value = prevSup;
     pendingRestoredFilters.sup = "";
   }
-  document.getElementById("supList").innerHTML = state.suppliers.map(s => `<option value="${esc(s.name)}">`).join("");
+
+  const pkgSet = new Set(DEFAULT_PACKAGES);
+  for (const p of state.parts) {
+    if (p.package && p.package.trim()) pkgSet.add(p.package.trim());
+  }
+  const pkgList = document.getElementById("pkgList");
+  if (pkgList) pkgList.innerHTML = [...pkgSet].sort().map(v => `<option value="${esc(v)}">`).join("");
+
+  const projSet = new Set();
+  for (const b of state.boms) {
+    if (b.slug) projSet.add(b.slug);
+  }
+  for (const p of state.parts) {
+    if (p.projects_tags && p.projects_tags !== "-") {
+      for (const tag of p.projects_tags.split(",")) {
+        const clean = tag.trim();
+        if (clean && clean !== "-") projSet.add(clean);
+      }
+    }
+  }
+  const projList = document.getElementById("projList");
+  if (projList) projList.innerHTML = [...projSet].sort().map(v => `<option value="${esc(v)}">`).join("");
+
+  populatePartFormSelects();
 
   const presetSel = document.getElementById("lblPreset");
   if (!presetSel.options.length && state.presets.length) {
@@ -998,6 +1273,16 @@ function getFilteredParts() {
 function renderInventoryTable() {
   const sortMode = document.getElementById("invSort").value;
   const filtered = getFilteredParts();
+  const { hasActive } = getInventoryFilters();
+
+  const countBadge = document.getElementById("invCountBadge");
+  if (countBadge) {
+    countBadge.textContent = filtered.length === state.parts.length
+      ? `${filtered.length} parts`
+      : `${filtered.length} of ${state.parts.length}`;
+  }
+  const clearBtn = document.getElementById("invClearBtn");
+  if (clearBtn) clearBtn.classList.toggle("hidden", !hasActive);
 
   if (sortMode) {
     filtered.sort((a, b) => {
@@ -1028,20 +1313,25 @@ function renderInventoryTable() {
 
   const tbody = document.getElementById("invTbody");
   if (!filtered.length) {
-    tbody.innerHTML = "<tr><td colspan='10' style='color:var(--muted)'>No parts match the current filter.</td></tr>";
+    tbody.innerHTML = "<tr><td colspan='7' style='color:var(--muted);padding:18px 12px;text-align:center'>No parts match the current filter.</td></tr>";
     return;
   }
   tbody.innerHTML = filtered.map(p => {
-    const qtyClass = p.low_stock ? "style='color:var(--bad);font-weight:700'" : "";
     const locBtn = p.location_code
-      ? `<button type="button" class="btn-sm mono" onclick="filterByLocation('${esc(p.location_code)}')">${esc(p.location_code)}</button>`
-      : "-";
-    const supInfo = [p.primary_supplier_name, p.mpn].filter(Boolean).join(" / ") || "-";
+      ? `<button type="button" class="btn-sm mono" onclick="filterByLocation('${esc(p.location_code)}')" title="Filter by bin ${esc(p.location_code)}">${esc(p.location_code)}</button>`
+      : "<span style='color:var(--muted)'>—</span>";
+    const supName = p.primary_supplier_name || "";
+    const supCode = p.mpn || p.supplier_sku || "";
+    const supTitle = [p.primary_supplier_name, p.mpn ? "MPN: " + p.mpn : "", p.supplier_sku ? "SKU: " + p.supplier_sku : ""].filter(Boolean).join(" | ");
+    const supCell = (supName || supCode)
+      ? `<div class="sup-cell" title="${esc(supTitle)}">${supName ? `<div class="sup-name">${esc(supName)}</div>` : ""}${supCode ? `<div class="sup-mpn mono">${esc(supCode)}</div>` : ""}</div>`
+      : "<span style='color:var(--muted)'>—</span>";
     const thumbHtml = p.image_path
       ? `<img class="part-thumb" src="/api/images/${encodeURIComponent(p.image_path)}" alt="${esc(p.name)}" onclick="event.stopPropagation(); openLightbox('/api/images/${encodeURIComponent(p.image_path)}', '${esc(p.sku + ' — ' + p.name)}')" />`
       : "";
+    const pkgHtml = p.package ? `<span class="pkg-tag">${esc(p.package)}</span>` : "";
     const pinoutBtn = p.pinout_image_path
-      ? `<button type="button" class="btn-sm" onclick="openLightbox('/api/images/${encodeURIComponent(p.pinout_image_path)}', '${esc(p.sku + ' — Pinout / Wiring Diagram')}')">Pinout</button>`
+      ? `<button type="button" class="btn-sm pinout-pill-btn" onclick="openLightbox('/api/images/${encodeURIComponent(p.pinout_image_path)}', '${esc(p.sku + ' — Pinout / Wiring Diagram')}')" title="View pinout / wiring diagram">Pinout</button>`
       : "";
     const descHtml = p.description
       ? `<div class="desc-snippet" title="${esc(p.description)}">${esc(p.description)}</div>`
@@ -1054,27 +1344,49 @@ function renderInventoryTable() {
     }
     const dateTooltip = `Added: ${(p.created_at || "-").slice(0, 19).replace("T", " ")} UTC | Modified: ${(p.updated_at || "-").slice(0, 19).replace("T", " ")} UTC`;
     return `<tr>
-      <td class="mono part-click" title="${esc(dateTooltip)}" onclick="openPartDetail('${esc(p.sku)}')"><b class="part-title">${esc(p.sku)}</b><br><small style="color:var(--muted)">${esc(p.category)}</small>${dateBadge}</td>
-      <td class="part-click" onclick="openPartDetail('${esc(p.sku)}')"><div class="name-cell">${thumbHtml}<div><b class="part-title">${esc(p.name)}</b><br><small style="color:var(--muted)">${esc(p.spec)}</small>${descHtml}</div></div></td>
-      <td>${esc(p.package)}</td>
-      <td ${qtyClass}>${p.qty}</td>
-      <td>${p.min_qty}</td>
-      <td>$${p.unit_cost.toFixed(2)}</td>
-      <td>$${p.extended_value.toFixed(2)}</td>
+      <td class="mono part-click" title="${esc(dateTooltip)}" onclick="openPartDetail('${esc(p.sku)}')">
+        <b class="part-title">${esc(p.sku)}</b><br>
+        <span class="cat-tag" onclick="event.stopPropagation(); filterByCategory('${esc(p.category)}')" title="Filter by ${esc(p.category)}">${esc(p.category)}</span>${dateBadge}
+      </td>
+      <td class="part-click" onclick="openPartDetail('${esc(p.sku)}')">
+        <div class="name-cell">${thumbHtml}<div><div class="part-title-row"><b class="part-title">${esc(p.name)}</b>${pkgHtml}</div>${p.spec ? `<small style="color:var(--muted)">${esc(p.spec)}</small>` : ""}${descHtml}</div></div>
+      </td>
+      <td class="center">
+        <div class="qty-cell">
+          <div class="qty-stepper ${p.low_stock ? "is-low" : ""}">
+            <button type="button" onclick="adjustStock('${esc(p.sku)}', -1)" title="Stock -1" aria-label="Decrease ${esc(p.sku)} stock">−</button>
+            <span class="qty-val">${p.qty}</span>
+            <button type="button" onclick="adjustStock('${esc(p.sku)}', 1)" title="Stock +1" aria-label="Increase ${esc(p.sku)} stock">+</button>
+          </div>
+          <span class="qty-min">min ${p.min_qty}</span>
+        </div>
+      </td>
+      <td class="num"><div class="cost-cell"><div class="cost-unit">$${p.unit_cost.toFixed(2)}</div><div class="cost-ext">$${p.extended_value.toFixed(2)}</div></div></td>
       <td>${locBtn}</td>
-      <td>${esc(supInfo)}</td>
-      <td>
+      <td>${supCell}</td>
+      <td class="num">
         <div class="row-actions">
-          <button type="button" class="btn-sm" onclick="adjustStock('${esc(p.sku)}', -1)">-1</button>
-          <button type="button" class="btn-sm" onclick="adjustStock('${esc(p.sku)}', 1)">+1</button>
           ${pinoutBtn}
-          <button type="button" class="btn-sm" onclick="openLabelFor('part','${esc(p.sku)}')">Label</button>
+          <button type="button" class="btn-sm" onclick="openLabelFor('part','${esc(p.sku)}')" title="Create / print thermal label">Label</button>
           <button type="button" class="btn-sm" onclick="openPartModal('${esc(p.sku)}')">Edit</button>
-          <button type="button" class="btn-sm btn-danger" onclick="deletePart('${esc(p.sku)}')">Del</button>
+          <button type="button" class="btn-ghost-danger" onclick="deletePart('${esc(p.sku)}')" title="Delete ${esc(p.sku)}" aria-label="Delete ${esc(p.sku)}">×</button>
         </div>
       </td>
     </tr>`;
   }).join("");
+}
+
+function filterByCategory(cat) {
+  switchTab("inventory");
+  document.getElementById("invCatFilter").value = cat || "";
+  onFilterChanged();
+}
+
+function toggleLowStockFilter() {
+  switchTab("inventory");
+  const chk = document.getElementById("invLowOnly");
+  chk.checked = !chk.checked;
+  onFilterChanged();
 }
 
 function filterByLocation(code) {
@@ -1309,8 +1621,7 @@ function selectGalleryImage(idx, kind) {
   renderGalleryStrip();
 }
 
-function onPartFilePicked(kind, input) {
-  const file = input.files && input.files[0];
+function applyPartImageFile(kind, file) {
   if (!file) return;
   const objUrl = URL.createObjectURL(file);
   if (kind === "part") {
@@ -1326,6 +1637,47 @@ function onPartFilePicked(kind, input) {
   }
   renderImageSlots();
   renderGalleryStrip();
+}
+
+function onPartFilePicked(kind, input) {
+  const file = input.files && input.files[0];
+  applyPartImageFile(kind, file);
+}
+
+function handlePartImageDrop(kind, event) {
+  event.preventDefault();
+  event.currentTarget?.classList.remove("drag-over");
+  const files = event.dataTransfer && event.dataTransfer.files;
+  if (!files || !files.length) return;
+  const imgFile = [...files].find(f => f.type.startsWith("image/")) || files[0];
+  if (imgFile && imgFile.type && !imgFile.type.startsWith("image/")) {
+    showToast("Please drop an image file.", true);
+    return;
+  }
+  applyPartImageFile(kind, imgFile);
+}
+
+async function pastePartImageFromClipboard(kind) {
+  if (!navigator.clipboard || typeof navigator.clipboard.read !== "function") {
+    showToast("Clipboard image paste is not supported in this browser — use Upload File or drag-and-drop.", true);
+    return;
+  }
+  try {
+    const items = await navigator.clipboard.read();
+    for (const item of items) {
+      const imgType = item.types.find(t => t.startsWith("image/"));
+      if (imgType) {
+        const blob = await item.getType(imgType);
+        const ext = imgType.split("/")[1]?.replace(/[^a-z0-9]/gi, "") || "png";
+        const file = new File([blob], `${kind}-paste.${ext}`, { type: imgType });
+        applyPartImageFile(kind, file);
+        return;
+      }
+    }
+    showToast("No image found on clipboard.", true);
+  } catch (err) {
+    showToast("Clipboard paste unavailable: " + (err?.message || "permission denied"), true);
+  }
 }
 
 function clearPartImageSlot(kind) {
@@ -1391,28 +1743,485 @@ function recalcUnitCostFromFinal() {
     }
   }
   updateCalcSummary();
+  scheduleDupCheck();
 }
 
-function openPartModal(sku) {
+function onDirectQtyOrCostChanged() {
+  const qty = parseInt(document.getElementById("pfQty").value || "0", 10);
+  const cost = parseFloat(document.getElementById("pfCost").value || "0");
+  document.getElementById("pfFinalQty").value = qty > 0 ? String(qty) : "";
+  if (!Number.isNaN(cost) && cost > 0 && qty > 0) {
+    document.getElementById("pfFinalCost").value = (qty * cost).toFixed(2);
+  } else {
+    document.getElementById("pfFinalCost").value = "";
+  }
+  updateCalcSummary();
+  scheduleDupCheck();
+}
+
+function setPartCategoryValue(val) {
+  const clean = normalizeCategorySlug(val) || "microcontrollers";
+  if (!getAllCategories().includes(clean)) {
+    customModalOptions.categories.add(clean);
+  }
+  populatePartFormSelects();
+  document.getElementById("pfCat").value = clean;
+  partModalState.prevCat = clean;
+  document.getElementById("pfCatNewRow").classList.add("hidden");
+}
+
+function setPartLocationValue(val) {
+  const clean = String(val || "").trim().toUpperCase();
+  if (clean && !state.locations.some(l => l.code === clean)) {
+    customModalOptions.locations.add(clean);
+  }
+  populatePartFormSelects();
+  document.getElementById("pfLoc").value = clean;
+  partModalState.prevLoc = clean;
+  document.getElementById("pfLocNewRow").classList.add("hidden");
+}
+
+function setPartSupplierValue(val) {
+  const clean = String(val || "").trim();
+  if (clean && clean !== "-" && !state.suppliers.some(s => s.name === clean)) {
+    customModalOptions.suppliers.add(clean);
+  }
+  populatePartFormSelects();
+  document.getElementById("pfSup").value = clean === "-" ? "" : clean;
+  partModalState.prevSup = clean === "-" ? "" : clean;
+  document.getElementById("pfSupNewRow").classList.add("hidden");
+}
+
+function onPartCategorySelectChange() {
+  const sel = document.getElementById("pfCat");
+  const row = document.getElementById("pfCatNewRow");
+  const inp = document.getElementById("pfCatNewInput");
+  if (sel.value === "__new__") {
+    row.classList.remove("hidden");
+    inp.value = "";
+    inp.focus();
+    return;
+  }
+  row.classList.add("hidden");
+  partModalState.prevCat = sel.value;
+  if (!partModalState.isEdit && (partModalState.skuAuto || !document.getElementById("pfSku").value.trim())) {
+    refreshSuggestedSku(false);
+  }
+}
+
+function onPartLocationSelectChange() {
+  const sel = document.getElementById("pfLoc");
+  const row = document.getElementById("pfLocNewRow");
+  const inp = document.getElementById("pfLocNewInput");
+  if (sel.value === "__new__") {
+    row.classList.remove("hidden");
+    inp.value = "";
+    inp.focus();
+    return;
+  }
+  row.classList.add("hidden");
+  partModalState.prevLoc = sel.value;
+}
+
+function onPartSupplierSelectChange() {
+  const sel = document.getElementById("pfSup");
+  const row = document.getElementById("pfSupNewRow");
+  const inp = document.getElementById("pfSupNewInput");
+  if (sel.value === "__new__") {
+    row.classList.remove("hidden");
+    inp.value = "";
+    inp.focus();
+    return;
+  }
+  row.classList.add("hidden");
+  partModalState.prevSup = sel.value;
+}
+
+function onInlineAddKeydown(e, kind) {
+  if (e.key === "Enter") {
+    e.preventDefault();
+    confirmInlineAdd(kind);
+  } else if (e.key === "Escape") {
+    e.preventDefault();
+    e.stopPropagation();
+    cancelInlineAdd(kind);
+  }
+}
+
+function confirmInlineAdd(kind) {
+  if (kind === "cat") {
+    const inp = document.getElementById("pfCatNewInput");
+    const slug = normalizeCategorySlug(inp.value);
+    if (!slug) {
+      inp.classList.add("field-invalid");
+      inp.focus();
+      return false;
+    }
+    inp.classList.remove("field-invalid");
+    setPartCategoryValue(slug);
+    document.getElementById("pfCat").focus();
+    if (!partModalState.isEdit && (partModalState.skuAuto || !document.getElementById("pfSku").value.trim())) {
+      refreshSuggestedSku(false);
+    }
+    return true;
+  }
+  if (kind === "loc") {
+    const inp = document.getElementById("pfLocNewInput");
+    const code = inp.value.trim().toUpperCase();
+    if (!code) {
+      inp.classList.add("field-invalid");
+      inp.focus();
+      return false;
+    }
+    inp.classList.remove("field-invalid");
+    setPartLocationValue(code);
+    document.getElementById("pfLoc").focus();
+    return true;
+  }
+  if (kind === "sup") {
+    const inp = document.getElementById("pfSupNewInput");
+    const name = inp.value.trim();
+    if (!name) {
+      inp.classList.add("field-invalid");
+      inp.focus();
+      return false;
+    }
+    inp.classList.remove("field-invalid");
+    setPartSupplierValue(name);
+    document.getElementById("pfSup").focus();
+    return true;
+  }
+  return false;
+}
+
+function cancelInlineAdd(kind) {
+  if (kind === "cat") {
+    document.getElementById("pfCatNewRow").classList.add("hidden");
+    document.getElementById("pfCatNewInput").classList.remove("field-invalid");
+    document.getElementById("pfCat").value = partModalState.prevCat || "microcontrollers";
+    document.getElementById("pfCat").focus();
+  } else if (kind === "loc") {
+    document.getElementById("pfLocNewRow").classList.add("hidden");
+    document.getElementById("pfLocNewInput").classList.remove("field-invalid");
+    document.getElementById("pfLoc").value = partModalState.prevLoc || "";
+    document.getElementById("pfLoc").focus();
+  } else if (kind === "sup") {
+    document.getElementById("pfSupNewRow").classList.add("hidden");
+    document.getElementById("pfSupNewInput").classList.remove("field-invalid");
+    document.getElementById("pfSup").value = partModalState.prevSup || "";
+    document.getElementById("pfSup").focus();
+  }
+}
+
+function computeLocalNextSku(category) {
+  const cat = normalizeCategorySlug(category);
+  const map = {
+    microcontrollers: "MCU",
+    passives: "PAS",
+    connectors: "CON",
+    "sensors-modules": "SEN",
+    hardware: "HDW"
+  };
+  let prefix = map[cat];
+  if (!prefix) {
+    const alnum = cat.replace(/[^a-z0-9]/gi, "").slice(0, 3).toUpperCase();
+    prefix = alnum || "PRT";
+  }
+  let maxNum = 0;
+  const upperPrefix = prefix + "-";
+  for (const p of state.parts) {
+    const s = String(p.sku || "").toUpperCase();
+    if (s.startsWith(upperPrefix)) {
+      const n = parseInt(s.slice(upperPrefix.length), 10);
+      if (Number.isFinite(n) && n > maxNum) maxNum = n;
+    }
+  }
+  return `${prefix}-${String(maxNum + 1).padStart(3, "0")}`;
+}
+
+async function refreshSuggestedSku(force = false) {
+  if (partModalState.isEdit) return;
+  const catSel = document.getElementById("pfCat");
+  const skuEl = document.getElementById("pfSku");
+  const cat = catSel.value === "__new__" ? (partModalState.prevCat || "microcontrollers") : (catSel.value || "microcontrollers");
+  if (!force && !partModalState.skuAuto && skuEl.value.trim()) return;
+
+  partModalState.skuAuto = true;
+  skuEl.value = computeLocalNextSku(cat);
+  checkSkuDuplicate();
+
+  const reqId = ++partModalState.skuReqId;
+  try {
+    const res = await api("/api/parts/next-sku?category=" + encodeURIComponent(cat));
+    if (reqId !== partModalState.skuReqId || partModalState.isEdit || !partModalState.skuAuto) return;
+    if (res && res.suggested_sku) {
+      skuEl.value = res.suggested_sku;
+      checkSkuDuplicate();
+    }
+  } catch (_) {}
+}
+
+function checkSkuDuplicate() {
+  const hint = document.getElementById("pfSkuHint");
+  if (!hint) return;
+  if (partModalState.isEdit) {
+    hint.textContent = "";
+    hint.className = "field-hint hidden";
+    return;
+  }
+  const sku = document.getElementById("pfSku").value.trim().toUpperCase();
+  const match = sku ? state.parts.find(p => String(p.sku || "").toUpperCase() === sku) : null;
+  if (match) {
+    hint.textContent = `Already exists: ${match.name} — saving will overwrite it`;
+    hint.className = "field-hint warn";
+  } else {
+    hint.textContent = "";
+    hint.className = "field-hint hidden";
+  }
+}
+
+function onSkuManualInput() {
+  partModalState.skuAuto = false;
+  checkSkuDuplicate();
+  scheduleDupCheck();
+}
+
+function normalizeUrlForDup(u) {
+  const raw = String(u || "").trim().toLowerCase();
+  if (!raw) return "";
+  const amz = raw.match(/amazon\.[^/]+.*\/(?:dp|gp\/product)\/([a-z0-9]{10})/i);
+  if (amz) return "amazon:" + amz[1].toLowerCase();
+  return raw.replace(/^https?:\/\/(www\.)?/, "").replace(/\/+$/, "");
+}
+
+function extractModelTokens(text) {
+  const unitRe = /^\d+(?:\.\d+)?(?:v|mv|a|ma|w|mw|ohm|k|m|hz|khz|mhz|ghz|mm|cm|in|inch|bit|mb|kb|gb|pcs|pc|ch|way|pin|pins|uf|nf|pf|uh|mh|db|dbm|km)$/i;
+  const dimRe = /^\d+x\d+$/i;
+  const raw = String(text || "").toLowerCase().match(/[a-z0-9]+(?:-[a-z0-9]+)*/g) || [];
+  const out = new Set();
+  for (const tok of raw) {
+    if (tok.length < 4) continue;
+    if (!/[a-z]/.test(tok) || !/\d/.test(tok)) continue;
+    if (unitRe.test(tok) || dimRe.test(tok)) continue;
+    out.add(tok);
+  }
+  return out;
+}
+
+const DUP_STOPWORDS = new Set([
+  "module", "board", "sensor", "for", "with", "and", "the", "pcs", "pack",
+  "new", "mini", "ultra", "high", "precision", "digital", "analog",
+  "interface", "breakout", "controller", "arduino", "raspberry", "esp32",
+  "compatible", "type", "usb", "dev", "development", "dual", "single"
+]);
+
+function extractNameWords(text) {
+  const words = String(text || "").toLowerCase().match(/[a-z0-9]{3,}/g) || [];
+  return new Set(words.filter(w => !DUP_STOPWORDS.has(w)));
+}
+
+function findPotentialDuplicateParts() {
+  if (partModalState.isEdit) return [];
+  const skuVal = document.getElementById("pfSku").value.trim().toUpperCase();
+  const urlVal = normalizeUrlForDup(document.getElementById("pfUrl").value);
+  const supSkuVal = document.getElementById("pfSupSku").value.trim().toLowerCase();
+  const mpnVal = document.getElementById("pfMpn").value.trim().toLowerCase();
+  const nameVal = document.getElementById("pfName").value.trim();
+  const nameLower = nameVal.toLowerCase();
+  const nameModels = extractModelTokens(nameVal + " " + document.getElementById("pfSpec").value);
+  const nameWords = extractNameWords(nameVal);
+
+  const matches = [];
+  for (const p of state.parts) {
+    const reasons = [];
+    let severity = "possible";
+    const pSku = String(p.sku || "").trim().toUpperCase();
+    const pUrl = normalizeUrlForDup(p.product_url);
+    const pSupSku = String(p.supplier_sku || "").trim().toLowerCase();
+    const pMpn = String(p.mpn || "").trim().toLowerCase();
+    const pNameLower = String(p.name || "").trim().toLowerCase();
+
+    if (skuVal && pSku === skuVal) {
+      reasons.push(`Exact SKU (${p.sku})`);
+      severity = "high";
+    }
+    if (urlVal && pUrl && urlVal === pUrl) {
+      reasons.push("Same product URL");
+      severity = "high";
+    }
+    if (supSkuVal && pSupSku && supSkuVal === pSupSku) {
+      reasons.push(`Same Supplier SKU (${p.supplier_sku})`);
+      severity = "high";
+    }
+    if (mpnVal && pMpn && mpnVal === pMpn) {
+      reasons.push(`Same MPN (${p.mpn})`);
+      severity = "high";
+    }
+    if (nameLower.length >= 6 && pNameLower.length >= 6) {
+      if (pNameLower === nameLower) {
+        reasons.push("Exact part name");
+        severity = "high";
+      } else if (pNameLower.includes(nameLower) || nameLower.includes(pNameLower)) {
+        reasons.push("Similar part name");
+      }
+    }
+    if (nameModels.size > 0) {
+      const pModels = extractModelTokens((p.name || "") + " " + (p.spec || ""));
+      const sharedModels = [...nameModels].filter(m => pModels.has(m));
+      if (sharedModels.length) {
+        reasons.push(`Same model (${sharedModels.slice(0, 2).join(", ").toUpperCase()})`);
+      }
+    }
+    if (nameWords.size >= 2 && reasons.length === 0) {
+      const pWords = extractNameWords(p.name || "");
+      const shared = [...nameWords].filter(w => pWords.has(w));
+      const minLen = Math.min(nameWords.size, pWords.size);
+      if (minLen >= 2 && shared.length >= 2 && shared.length / minLen >= 0.6) {
+        reasons.push("Similar keywords");
+      }
+    }
+    if (reasons.length) {
+      matches.push({ part: p, severity, reasons });
+    }
+  }
+  matches.sort((a, b) => {
+    if (a.severity !== b.severity) return a.severity === "high" ? -1 : 1;
+    return b.reasons.length - a.reasons.length;
+  });
+  return matches;
+}
+
+function scheduleDupCheck() {
+  clearTimeout(dupCheckTimer);
+  dupCheckTimer = setTimeout(updateDuplicateWarning, 120);
+}
+
+function updateDuplicateWarning() {
+  const banner = document.getElementById("pfDupBanner");
+  if (!banner) return;
+  if (partModalState.isEdit) {
+    banner.classList.add("hidden");
+    banner.innerHTML = "";
+    return;
+  }
+  const matches = findPotentialDuplicateParts();
+  if (!matches.length) {
+    banner.classList.add("hidden");
+    banner.innerHTML = "";
+    return;
+  }
+  const matchKey = matches.map(m => `${m.part.sku}:${m.severity}`).join("|");
+  if (partModalState.dupDismissedKey && partModalState.dupDismissedKey === matchKey) {
+    banner.classList.add("hidden");
+    return;
+  }
+
+  const hasHigh = matches.some(m => m.severity === "high");
+  const addQty = Math.max(1, parseInt(document.getElementById("pfQty").value || "1", 10) || 1);
+  banner.className = "dup-banner" + (hasHigh ? " is-high" : "");
+  const headText = hasHigh
+    ? "Existing part detected in inventory"
+    : "Possible duplicate already in inventory";
+  const rowsHtml = matches.slice(0, 3).map(m => {
+    const p = m.part;
+    const bin = p.location_code ? ` | Bin: <span class="mono">${esc(p.location_code)}</span>` : "";
+    return `<div class="dup-row">
+      <div class="dup-row-info">
+        <b class="mono">${esc(p.sku)}</b> — ${esc(p.name)}
+        <div style="font-size:.76rem;color:var(--muted)">
+          Qty: <b>${p.qty}</b>${bin} | Match: <span style="color:var(--text)">${esc(m.reasons.join(", "))}</span>
+        </div>
+      </div>
+      <div class="dup-row-actions">
+        <button type="button" class="btn-sm btn-primary" onclick="addStockToExistingPart('${esc(p.sku)}')">+ Add ${addQty} to Stock</button>
+        <button type="button" class="btn-sm" onclick="openPartModal('${esc(p.sku)}')">Edit ${esc(p.sku)}</button>
+      </div>
+    </div>`;
+  }).join("");
+  const extraCount = matches.length > 3 ? `<div style="font-size:.75rem;color:var(--muted);margin-top:4px">+ ${matches.length - 3} more potential match(es)</div>` : "";
+  banner.innerHTML = `<div class="dup-banner-head">
+    <span>${headText}</span>
+    <button type="button" class="btn-sm" onclick="dismissDuplicateWarning()">Ignore &amp; Keep as New</button>
+  </div>${rowsHtml}${extraCount}`;
+}
+
+function dismissDuplicateWarning() {
+  const matches = findPotentialDuplicateParts();
+  partModalState.dupDismissedKey = matches.map(m => `${m.part.sku}:${m.severity}`).join("|");
+  const banner = document.getElementById("pfDupBanner");
+  if (banner) banner.classList.add("hidden");
+  showModalError("", document.getElementById("partDialog"));
+}
+
+async function addStockToExistingPart(targetSku) {
+  const dlg = document.getElementById("partDialog");
+  const addQty = Math.max(1, parseInt(document.getElementById("pfQty").value || "1", 10) || 1);
+  try {
+    const updated = await api("/api/parts/" + encodeURIComponent(targetSku) + "/adjust", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        delta: addQty,
+        reason: "restock_merge",
+        note: "Merged from Add Part duplicate check"
+      })
+    });
+    await refreshAll();
+    dlg.close();
+    showToast(`Added +${addQty} to ${updated.sku} (Qty: ${updated.qty})`);
+  } catch (err) {
+    showModalError(err.message || "Failed to add stock to existing part.", dlg);
+  }
+}
+
+function checkDuplicateSupplierSku() {
+  updateDuplicateWarning();
+}
+
+function updateUrlLinkBtns() {
+  for (const [inpId, linkId] of [["pfUrl", "pfUrlOpen"], ["pfDsUrl", "pfDsUrlOpen"]]) {
+    const val = document.getElementById(inpId).value.trim();
+    const a = document.getElementById(linkId);
+    if (!a) continue;
+    if (/^https?:\/\//i.test(val)) {
+      a.href = val;
+      a.classList.remove("hidden");
+    } else {
+      a.removeAttribute("href");
+      a.classList.add("hidden");
+    }
+  }
+}
+
+function openPartModal(sku, presetCat) {
   const dlg = document.getElementById("partDialog");
   const p = sku ? state.parts.find(x => x.sku === sku) : null;
+  partModalState.isEdit = !!p;
+  partModalState.skuAuto = !p;
+  partModalState.dupDismissedKey = "";
   document.getElementById("partModalTitle").textContent = p ? "Edit Part " + p.sku : "Add New Part";
   document.getElementById("pfSku").value = p ? p.sku : "";
   document.getElementById("pfSku").readOnly = !!p;
-  document.getElementById("pfCat").value = p ? p.category : "microcontrollers";
+  document.getElementById("pfSkuAutoBtn").classList.toggle("hidden", !!p);
+  document.getElementById("pfSaveAnotherBtn").classList.toggle("hidden", !!p);
+
+  populatePartFormSelects();
+  const initialCat = p ? p.category : (presetCat || document.getElementById("invCatFilter").value || "microcontrollers");
+  setPartCategoryValue(initialCat);
+  setPartLocationValue(p ? (p.location_code || "") : "");
+  setPartSupplierValue(p ? (p.primary_supplier_name || "") : "");
+
   document.getElementById("pfName").value = p ? p.name : "";
   document.getElementById("pfSpec").value = p ? p.spec : "";
   document.getElementById("pfPkg").value = p ? p.package : "";
   document.getElementById("pfQty").value = p ? p.qty : 1;
   document.getElementById("pfMin").value = p ? p.min_qty : 1;
   document.getElementById("pfCost").value = p ? p.unit_cost.toFixed(2) : "0.00";
-  document.getElementById("pfLoc").value = p ? (p.location_code || "") : "";
-  document.getElementById("pfSup").value = p ? (p.primary_supplier_name || "") : "";
   document.getElementById("pfMpn").value = p ? p.mpn : "";
   document.getElementById("pfSupSku").value = p ? p.supplier_sku : "";
   document.getElementById("pfUrl").value = p ? p.product_url : "";
   document.getElementById("pfDsUrl").value = p ? p.datasheet_url : "";
-  document.getElementById("pfProj").value = p ? p.projects_tags : "-";
+  document.getElementById("pfProj").value = (p && p.projects_tags && p.projects_tags !== "-") ? p.projects_tags : "";
   document.getElementById("pfBarcode").value = p ? p.barcode_value : "";
   document.getElementById("pfDesc").value = p ? (p.description || "") : "";
   document.getElementById("pfNotes").value = p ? p.notes : "";
@@ -1441,11 +2250,20 @@ function openPartModal(sku) {
   document.getElementById("pfFinalQty").value = "";
   document.getElementById("pfFinalCost").value = "";
   updateCalcSummary();
+  updateUrlLinkBtns();
   const f1 = document.getElementById("pfPartFile"); if (f1) f1.value = "";
   const f2 = document.getElementById("pfPinoutFile"); if (f2) f2.value = "";
   renderImageSlots();
   renderGalleryStrip();
-  dlg.showModal();
+  if (!p) {
+    refreshSuggestedSku(true);
+    updateDuplicateWarning();
+  } else {
+    checkSkuDuplicate();
+    updateDuplicateWarning();
+  }
+  if (!dlg.open) dlg.showModal();
+  if (!p) document.getElementById("pfImportUrl")?.focus();
 }
 
 function toggleHtmlPasteBox(forceOpen) {
@@ -1463,19 +2281,25 @@ function toggleHtmlPasteBox(forceOpen) {
 
 function applyFetchedDraft(d, st, fromHtmlPaste = false) {
   const skuEl = document.getElementById("pfSku");
-  if (!skuEl.readOnly && !skuEl.value.trim() && d.suggested_sku) skuEl.value = d.suggested_sku;
-  if (d.category) document.getElementById("pfCat").value = d.category;
+  if (d.category) setPartCategoryValue(d.category);
+  if (!skuEl.readOnly && (partModalState.skuAuto || !skuEl.value.trim()) && d.suggested_sku) {
+    skuEl.value = d.suggested_sku;
+    partModalState.skuAuto = true;
+  }
   if (d.name) document.getElementById("pfName").value = d.name;
   if (d.spec) document.getElementById("pfSpec").value = d.spec;
   if (d.package) document.getElementById("pfPkg").value = d.package;
   if (d.pack_qty > 1) document.getElementById("pfQty").value = d.pack_qty;
   if (d.unit_cost > 0) document.getElementById("pfCost").value = Number(d.unit_cost).toFixed(2);
-  if (d.supplier_name) document.getElementById("pfSup").value = d.supplier_name;
+  if (d.supplier_name) setPartSupplierValue(d.supplier_name);
   if (d.mpn) document.getElementById("pfMpn").value = d.mpn;
   if (d.supplier_sku) document.getElementById("pfSupSku").value = d.supplier_sku;
   if (d.url) document.getElementById("pfUrl").value = d.url;
   if (d.datasheet_url) document.getElementById("pfDsUrl").value = d.datasheet_url;
   if (d.description) document.getElementById("pfDesc").value = d.description;
+  updateUrlLinkBtns();
+  checkSkuDuplicate();
+  updateDuplicateWarning();
 
   const packQty = Math.max(1, parseInt(d.pack_qty || 1, 10));
   const totalPrice = Number(d.total_price || 0) > 0
@@ -1516,6 +2340,7 @@ function applyFetchedDraft(d, st, fromHtmlPaste = false) {
     st.textContent = `${fromHtmlPaste ? "Parsed from pasted page source" : `Imported from ${d.supplier_name || "store"}`}${d.unit_cost > 0 ? " ($" + Number(d.unit_cost).toFixed(2) + ")" : ""}. Review fields, pick Photo/Pinout, and click Save Part.`;
     st.style.color = "var(--ok)";
   }
+  updateDuplicateWarning();
 
   if (d.blocked || !d.fetched) {
     toggleHtmlPasteBox(true);
@@ -1586,17 +2411,30 @@ async function parsePartFromHtml() {
   }
 }
 
-async function savePartForm(e) {
-  e.preventDefault();
+async function savePartForm(e, keepOpen = false) {
+  if (e && e.preventDefault) e.preventDefault();
   const dlg = document.getElementById("partDialog");
   showModalError("", dlg);
   dlg.querySelectorAll(".field-invalid").forEach(el => el.classList.remove("field-invalid"));
+
+  // Auto-commit any visible inline-add inputs that the user already typed into
+  for (const [kind, rowId, inpId] of [
+    ["cat", "pfCatNewRow", "pfCatNewInput"],
+    ["loc", "pfLocNewRow", "pfLocNewInput"],
+    ["sup", "pfSupNewRow", "pfSupNewInput"]
+  ]) {
+    const row = document.getElementById(rowId);
+    const inp = document.getElementById(inpId);
+    if (row && !row.classList.contains("hidden") && inp && inp.value.trim()) {
+      confirmInlineAdd(kind);
+    }
+  }
 
   const skuEl = document.getElementById("pfSku");
   const catEl = document.getElementById("pfCat");
   const nameEl = document.getElementById("pfName");
   const skuVal = skuEl.value.trim();
-  const catVal = catEl.value.trim();
+  const catVal = catEl.value === "__new__" ? "" : catEl.value.trim();
   const nameVal = nameEl.value.trim();
 
   if (!skuVal) {
@@ -1607,10 +2445,11 @@ async function savePartForm(e) {
     return;
   }
   if (!catVal) {
-    catEl.classList.add("field-invalid");
-    catEl.scrollIntoView({ block: "nearest" });
-    catEl.focus();
-    showModalError("Category is required before saving.", dlg);
+    const target = catEl.value === "__new__" ? document.getElementById("pfCatNewInput") : catEl;
+    target.classList.add("field-invalid");
+    target.scrollIntoView({ block: "nearest" });
+    target.focus();
+    showModalError("Category is required before saving (type a category name or cancel adding).", dlg);
     return;
   }
   if (!nameVal) {
@@ -1621,9 +2460,26 @@ async function savePartForm(e) {
     return;
   }
 
+  if (!partModalState.isEdit) {
+    const dupMatches = findPotentialDuplicateParts();
+    const dupKey = dupMatches.map(m => `${m.part.sku}:${m.severity}`).join("|");
+    if (dupMatches.length && dupKey !== partModalState.dupDismissedKey) {
+      updateDuplicateWarning();
+      const banner = document.getElementById("pfDupBanner");
+      banner?.scrollIntoView({ block: "nearest" });
+      showModalError(
+        `Possible duplicate found (${dupMatches[0].part.sku}). Use "+ Add to Stock" or "Edit ${dupMatches[0].part.sku}" above, or click "Ignore & Keep as New" then Save Part again.`,
+        dlg
+      );
+      return;
+    }
+  }
+
   const parsedQty = parseInt(document.getElementById("pfQty").value || "0", 10);
   const parsedMin = parseInt(document.getElementById("pfMin").value || "1", 10);
   const parsedCost = parseFloat(document.getElementById("pfCost").value || "0");
+  const locVal = document.getElementById("pfLoc").value;
+  const supVal = document.getElementById("pfSup").value;
 
   const payload = {
     sku: skuVal,
@@ -1634,8 +2490,8 @@ async function savePartForm(e) {
     qty: Number.isFinite(parsedQty) ? Math.max(0, parsedQty) : 0,
     min_qty: Number.isFinite(parsedMin) ? Math.max(0, parsedMin) : 1,
     unit_cost: Number.isFinite(parsedCost) ? Math.max(0, parsedCost) : 0,
-    location_code: document.getElementById("pfLoc").value.trim() || null,
-    supplier_name: document.getElementById("pfSup").value.trim() || null,
+    location_code: (locVal && locVal !== "__new__") ? locVal.trim() : null,
+    supplier_name: (supVal && supVal !== "__new__") ? supVal.trim() : null,
     mpn: document.getElementById("pfMpn").value.trim(),
     supplier_sku: document.getElementById("pfSupSku").value.trim(),
     product_url: document.getElementById("pfUrl").value.trim(),
@@ -1649,6 +2505,12 @@ async function savePartForm(e) {
     image_url: imgModalState.pendingPartFile ? "" : (imgModalState.selectedImgUrl || ""),
     pinout_image_url: imgModalState.pendingPinoutFile ? "" : (imgModalState.selectedPinoutUrl || "")
   };
+
+  const saveBtn = document.getElementById("pfSaveBtn");
+  const saveAnotherBtn = document.getElementById("pfSaveAnotherBtn");
+  if (saveBtn) saveBtn.disabled = true;
+  if (saveAnotherBtn) saveAnotherBtn.disabled = true;
+
   try {
     await api("/api/parts", {
       method: "POST",
@@ -1666,15 +2528,154 @@ async function savePartForm(e) {
         throw new Error(msg || `Image upload failed (${kind})`);
       }
     }
-    dlg.close();
-    showToast("Saved " + payload.sku);
     await refreshAll();
+    if (keepOpen) {
+      openPartModal(null, payload.category);
+      showToast("Saved " + payload.sku + " — ready for next part");
+    } else {
+      dlg.close();
+      showToast("Saved " + payload.sku);
+    }
   } catch (err) {
     showModalError(err.message || "Failed to save part.", dlg);
+  } finally {
+    if (saveBtn) saveBtn.disabled = false;
+    if (saveAnotherBtn) saveAnotherBtn.disabled = false;
+  }
+}
+
+async function openCategoryAuditModal() {
+  const dlg = document.getElementById("catAuditDialog");
+  const summary = document.getElementById("catAuditSummary");
+  const tbody = document.getElementById("catAuditTbody");
+  document.getElementById("catAuditShowAll").checked = false;
+  summary.textContent = "Auditing part categories...";
+  tbody.innerHTML = "<tr><td colspan='6' style='color:var(--muted);padding:14px'>Loading...</td></tr>";
+  dlg.showModal();
+  try {
+    const res = await api("/api/parts/audit-categories");
+    catAuditState.items = Array.isArray(res.items) ? res.items : [];
+    catAuditState.selected = new Map();
+    for (const item of catAuditState.items) {
+      if (item.mismatch) {
+        catAuditState.selected.set(item.sku, item.suggested_category);
+      }
+    }
+    renderCategoryAuditRows();
+  } catch (err) {
+    summary.textContent = "Audit failed: " + err.message;
+    tbody.innerHTML = "";
+  }
+}
+
+function renderCategoryAuditRows() {
+  const showAll = document.getElementById("catAuditShowAll").checked;
+  const summary = document.getElementById("catAuditSummary");
+  const tbody = document.getElementById("catAuditTbody");
+  const allItems = catAuditState.items || [];
+  const mismatches = allItems.filter(x => x.mismatch);
+  const rows = showAll ? allItems : mismatches;
+
+  summary.innerHTML = mismatches.length
+    ? `Checked <b>${allItems.length}</b> parts — found <b style="color:var(--warn)">${mismatches.length}</b> likely miscategorized.`
+    : `Checked <b>${allItems.length}</b> parts — <span style="color:var(--ok)">all categories look right!</span>`;
+
+  const allCats = getAllCategories();
+  if (!rows.length) {
+    tbody.innerHTML = "<tr><td colspan='6' style='color:var(--muted);padding:16px;text-align:center'>No category mismatches found. Toggle &ldquo;Show all parts&rdquo; to manually inspect or override any part.</td></tr>";
+  } else {
+    tbody.innerHTML = rows.map(item => {
+      const checked = catAuditState.selected.has(item.sku);
+      const chosen = catAuditState.selected.get(item.sku) || item.suggested_category || item.current_category;
+      const cats = [...new Set([...allCats, item.current_category, item.suggested_category].filter(Boolean))].sort();
+      const opts = cats.map(c => `<option value="${esc(c)}"${c === chosen ? " selected" : ""}>${esc(c)}</option>`).join("");
+      return `<tr class="${item.mismatch ? "audit-mismatch" : ""}">
+        <td><input type="checkbox" class="audit-chk" data-sku="${esc(item.sku)}" ${checked ? "checked" : ""} onchange="onCatAuditRowCheck('${esc(item.sku)}', this.checked)" /></td>
+        <td class="mono"><b>${esc(item.sku)}</b></td>
+        <td><b>${esc(item.name)}</b>${item.spec ? `<br><small style="color:var(--muted)">${esc(item.spec)}</small>` : ""}</td>
+        <td><span class="badge">${esc(item.current_category)}</span></td>
+        <td><select class="audit-cat-sel" onchange="onCatAuditRowSelect('${esc(item.sku)}', this.value)">${opts}</select></td>
+        <td style="font-size:.8rem;color:var(--muted)">${esc(item.reason)}</td>
+      </tr>`;
+    }).join("");
+  }
+  updateCatAuditApplyBtn();
+}
+
+function updateCatAuditApplyBtn() {
+  const btn = document.getElementById("catAuditApplyBtn");
+  const chkAll = document.getElementById("catAuditCheckAll");
+  const visibleChks = [...document.querySelectorAll("#catAuditTbody .audit-chk")];
+  if (chkAll) {
+    chkAll.checked = visibleChks.length > 0 && visibleChks.every(c => c.checked);
+  }
+  const n = catAuditState.selected.size;
+  if (btn) {
+    btn.textContent = n > 0 ? `Apply Selected (${n})` : "Apply Selected";
+    btn.disabled = n === 0;
+  }
+}
+
+function toggleAllCatAuditChecks(checked) {
+  document.querySelectorAll("#catAuditTbody .audit-chk").forEach(chk => {
+    chk.checked = checked;
+    const sku = chk.dataset.sku;
+    const sel = chk.closest("tr")?.querySelector(".audit-cat-sel");
+    if (checked) {
+      catAuditState.selected.set(sku, sel ? sel.value : "");
+    } else {
+      catAuditState.selected.delete(sku);
+    }
+  });
+  updateCatAuditApplyBtn();
+}
+
+function onCatAuditRowCheck(sku, checked) {
+  if (checked) {
+    const item = catAuditState.items.find(x => x.sku === sku);
+    const chk = document.querySelector(`#catAuditTbody .audit-chk[data-sku="${CSS.escape(sku)}"]`);
+    const sel = chk?.closest("tr")?.querySelector(".audit-cat-sel");
+    catAuditState.selected.set(sku, sel ? sel.value : (item?.suggested_category || item?.current_category || "hardware"));
+  } else {
+    catAuditState.selected.delete(sku);
+  }
+  updateCatAuditApplyBtn();
+}
+
+function onCatAuditRowSelect(sku, cat) {
+  catAuditState.selected.set(sku, cat);
+  const chk = document.querySelector(`#catAuditTbody .audit-chk[data-sku="${CSS.escape(sku)}"]`);
+  if (chk) chk.checked = true;
+  updateCatAuditApplyBtn();
+}
+
+async function applyCategoryAudit() {
+  const updates = [];
+  for (const [sku, category] of catAuditState.selected.entries()) {
+    if (sku && category) updates.push({ sku, category });
+  }
+  if (!updates.length) return;
+  const btn = document.getElementById("catAuditApplyBtn");
+  btn.disabled = true;
+  try {
+    const res = await api("/api/parts/reclassify", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ updates })
+    });
+    document.getElementById("catAuditDialog").close();
+    await refreshAll();
+    showToast(`Updated categories for ${res.updated ?? updates.length} part(s)`);
+  } catch (err) {
+    showToast(err.message || "Failed to update categories", true);
+  } finally {
+    updateCatAuditApplyBtn();
   }
 }
 
 function renderLocationsTable() {
+  const badge = document.getElementById("locCountBadge");
+  if (badge) badge.textContent = `${state.locations.length} locations`;
   const tbody = document.getElementById("locTbody");
   tbody.innerHTML = state.locations.map(l => {
     const zone = [l.area, l.rack, l.drawer].filter(Boolean).join(" / ") || "-";
@@ -1684,10 +2685,10 @@ function renderLocationsTable() {
       <td>${esc(l.name)}</td>
       <td>${esc(zone)}</td>
       <td class="mono">${esc(l.barcode_value)}</td>
-      <td>${l.part_count}</td>
-      <td>${l.total_qty}</td>
-      <td>$${l.total_value.toFixed(2)}</td>
-      <td>
+      <td class="num">${l.part_count}</td>
+      <td class="num">${l.total_qty}</td>
+      <td class="num">$${l.total_value.toFixed(2)}</td>
+      <td class="num">
         <div class="row-actions">
           <button type="button" class="btn-sm" onclick="filterByLocation('${esc(l.code)}')">Parts</button>
           <button type="button" class="btn-sm" onclick="openLabelFor('bin','${esc(l.code)}')">Label</button>
@@ -1761,27 +2762,27 @@ function renderSuppliersAndCosts() {
     ].map(([k, val]) => `<div class="kpi"><div class="label">${k}</div><div class="val">${val}</div></div>`).join("");
 
     document.getElementById("valCatBody").innerHTML = v.by_category.map(c =>
-      `<tr><td>${esc(c.category)}</td><td>${c.sku_count}</td><td>${c.total_units}</td><td>$${c.total_value.toFixed(2)}</td><td>${c.low_stock_count}</td></tr>`
+      `<tr class="clickable-row" onclick="filterByCategory('${esc(c.category)}')" title="View ${esc(c.category)} in Inventory"><td>${esc(c.category)}</td><td class="num">${c.sku_count}</td><td class="num">${c.total_units}</td><td class="num">$${c.total_value.toFixed(2)}</td><td class="num">${c.low_stock_count}</td></tr>`
     ).join("");
     document.getElementById("valLocBody").innerHTML = v.by_location.map(l =>
-      `<tr><td class="mono">${esc(l.location_code)}</td><td>${l.sku_count}</td><td>${l.total_units}</td><td>$${l.total_value.toFixed(2)}</td></tr>`
+      `<tr class="clickable-row" onclick="filterByLocation('${esc(l.location_code === 'unassigned' ? '' : l.location_code)}')" title="View ${esc(l.location_code)} in Inventory"><td class="mono">${esc(l.location_code)}</td><td class="num">${l.sku_count}</td><td class="num">${l.total_units}</td><td class="num">$${l.total_value.toFixed(2)}</td></tr>`
     ).join("");
   }
 
   document.getElementById("supTbody").innerHTML = state.suppliers.map(s => `<tr>
     <td><b>${esc(s.name)}</b></td>
     <td>${esc(s.currency)}</td>
-    <td>${s.lead_time_days}d</td>
-    <td>${s.part_count}</td>
-    <td>$${s.total_value.toFixed(2)}</td>
+    <td class="num">${s.lead_time_days}d</td>
+    <td class="num">${s.part_count}</td>
+    <td class="num">$${s.total_value.toFixed(2)}</td>
     <td>${s.website ? `<a href="${esc(s.website)}" target="_blank" rel="noopener">Open</a>` : "-"}</td>
     <td>${esc(s.shipping_notes || "-")}</td>
-    <td><button type="button" class="btn-sm" onclick="openSupplierModal(${s.id})">Edit</button></td>
+    <td class="num"><button type="button" class="btn-sm" onclick="openSupplierModal(${s.id})">Edit</button></td>
   </tr>`).join("");
 
   const rBox = document.getElementById("reorderBox");
   if (!state.reorder.length) {
-    rBox.innerHTML = "<p style='color:var(--ok)'>All parts are above minimum stock thresholds.</p>";
+    rBox.innerHTML = "<p style='color:var(--ok);margin:4px 0'>All parts are above minimum stock thresholds.</p>";
   } else {
     rBox.innerHTML = state.reorder.map(g => `
       <div style="margin-bottom:14px">
@@ -1789,14 +2790,16 @@ function renderSuppliersAndCosts() {
           <strong>${esc(g.supplier_name)} (${g.lead_time_days}d lead)</strong>
           <span>Order Est: <b>$${g.group_total_cost.toFixed(2)}</b></span>
         </div>
-        <table>
-          <thead><tr><th>SKU</th><th>Part</th><th>Have/Min</th><th>Order Qty</th><th>Unit</th><th>Est Cost</th><th>Supplier SKU / MPN</th></tr></thead>
-          <tbody>${g.items.map(i => `<tr>
-            <td class="mono">${esc(i.sku)}</td><td>${esc(i.part_name)}</td><td>${i.qty}/${i.min_qty}</td>
-            <td><b>${i.suggested_order_qty}</b></td><td>$${i.unit_cost.toFixed(2)}</td><td>$${i.est_order_cost.toFixed(2)}</td>
-            <td class="mono">${esc([i.supplier_sku, i.mpn].filter(Boolean).join(" / ") || "-")}</td>
-          </tr>`).join("")}</tbody>
-        </table>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>SKU</th><th>Part</th><th class="num">Have/Min</th><th class="num">Order Qty</th><th class="num">Unit</th><th class="num">Est Cost</th><th>Supplier SKU / MPN</th></tr></thead>
+            <tbody>${g.items.map(i => `<tr>
+              <td class="mono">${esc(i.sku)}</td><td>${esc(i.part_name)}</td><td class="num">${i.qty}/${i.min_qty}</td>
+              <td class="num"><b>${i.suggested_order_qty}</b></td><td class="num">$${i.unit_cost.toFixed(2)}</td><td class="num">$${i.est_order_cost.toFixed(2)}</td>
+              <td class="mono">${esc([i.supplier_sku, i.mpn].filter(Boolean).join(" / ") || "-")}</td>
+            </tr>`).join("")}</tbody>
+          </table>
+        </div>
       </div>
     `).join("");
   }
@@ -1843,6 +2846,8 @@ async function saveSupForm(e) {
 }
 
 function renderBoms() {
+  const badge = document.getElementById("bomCountBadge");
+  if (badge) badge.textContent = `${state.boms.length} BOMs`;
   const el = document.getElementById("bomsContainer");
   if (!state.boms.length) {
     el.innerHTML = "<div class='card'>No project BOMs found yet.</div>";
@@ -1851,21 +2856,23 @@ function renderBoms() {
   el.innerHTML = state.boms.map(b => `
     <div class="card">
       <div class="toolbar">
-        <strong style="font-size:1rem">${esc(b.title)} <small class="mono" style="color:var(--muted)">(${esc(b.slug)})</small></strong>
+        <strong style="font-size:.96rem">${esc(b.title)} <small class="mono" style="color:var(--muted)">(${esc(b.slug)})</small></strong>
         <span class="badge ${b.ready ? "badge-ok" : "badge-bad"}">${b.ready ? "READY" : "SHORTAGE"}</span>
-        <span style="margin-left:auto">BOM Cost: <b>$${b.total_cost.toFixed(2)}</b>${b.shortage_cost > 0 ? ` | Shortage: <b style="color:var(--bad)">$${b.shortage_cost.toFixed(2)}</b>` : ""}</span>
+        <span style="margin-left:auto;font-size:.86rem">BOM Cost: <b>$${b.total_cost.toFixed(2)}</b>${b.shortage_cost > 0 ? ` | Shortage: <b style="color:var(--bad)">$${b.shortage_cost.toFixed(2)}</b>` : ""}</span>
         <button type="button" class="btn-sm" onclick="printBomLabels('${esc(b.slug)}')">Print BOM Labels (PDF)</button>
         <button type="button" class="btn-sm btn-primary" onclick="deductBom('${esc(b.slug)}')">Deduct 1 Build</button>
       </div>
-      <table>
-        <thead><tr><th>SKU</th><th>Part</th><th>Need</th><th>Have</th><th>Bin</th><th>Supplier</th><th>Line Cost</th><th>Status</th></tr></thead>
-        <tbody>${b.items.map(i => `<tr>
-          <td class="mono">${esc(i.sku)}</td><td>${esc(i.part_name)}</td><td>${i.need}</td><td>${i.have}</td>
-          <td class="mono">${esc(i.location_code)}</td><td>${esc(i.supplier_name)}</td>
-          <td>$${i.line_cost.toFixed(2)}</td>
-          <td><span class="badge ${i.ok ? "badge-ok" : "badge-bad"}">${i.ok ? "OK" : "SHORT " + i.shortage}</span></td>
-        </tr>`).join("")}</tbody>
-      </table>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>SKU</th><th>Part</th><th class="num">Need</th><th class="num">Have</th><th>Bin</th><th>Supplier</th><th class="num">Line Cost</th><th class="num">Status</th></tr></thead>
+          <tbody>${b.items.map(i => `<tr>
+            <td class="mono">${esc(i.sku)}</td><td>${esc(i.part_name)}</td><td class="num">${i.need}</td><td class="num">${i.have}</td>
+            <td class="mono">${esc(i.location_code)}</td><td>${esc(i.supplier_name)}</td>
+            <td class="num">$${i.line_cost.toFixed(2)}</td>
+            <td class="num"><span class="badge ${i.ok ? "badge-ok" : "badge-bad"}">${i.ok ? "OK" : "SHORT " + i.shortage}</span></td>
+          </tr>`).join("")}</tbody>
+        </table>
+      </div>
     </div>
   `).join("");
 }

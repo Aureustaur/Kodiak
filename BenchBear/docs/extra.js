@@ -721,6 +721,51 @@
   let uiInitialized = false;
   let cachedLocations = [];
   let cachedSuppliers = [];
+  const DEFAULT_BB_CATEGORIES = ["microcontrollers", "sensors-modules", "passives", "connectors", "hardware"];
+  const customBbCategories = new Set();
+  let prevBbCategory = "microcontrollers";
+
+  function normalizeBbCatSlug(raw) {
+    return String(raw || "")
+      .trim()
+      .replace(/\.md$/i, "")
+      .toLowerCase()
+      .replace(/[\s_]+/g, "-")
+      .replace(/-+/g, "-")
+      .replace(/^-+|-+$/g, "");
+  }
+
+  function populateBbCategorySelect(selectedVal) {
+    const sel = document.getElementById("bb-pf-cat");
+    if (!sel) return;
+    const set = new Set([...DEFAULT_BB_CATEGORIES, ...customBbCategories]);
+    const cats = [...set].sort();
+    sel.innerHTML =
+      cats.map((c) => `<option value="${esc(c)}">${esc(c)}</option>`).join("") +
+      `<option value="__new__">+ Add new category...</option>`;
+    const target = normalizeBbCatSlug(selectedVal) || prevBbCategory || "microcontrollers";
+    if (!set.has(target)) {
+      customBbCategories.add(target);
+      return populateBbCategorySelect(target);
+    }
+    sel.value = target;
+    prevBbCategory = target;
+  }
+
+  function commitBbNewCategory() {
+    const inp = document.getElementById("bb-pf-cat-new-input");
+    const row = document.getElementById("bb-pf-cat-new-row");
+    const slug = normalizeBbCatSlug(inp ? inp.value : "");
+    if (!slug) {
+      if (inp) inp.focus();
+      return false;
+    }
+    customBbCategories.add(slug);
+    populateBbCategorySelect(slug);
+    if (row) row.style.display = "none";
+    document.getElementById("bb-pf-cat")?.focus();
+    return true;
+  }
 
   function esc(str) {
     return String(str ?? "")
@@ -917,7 +962,15 @@
         <form id="bb-part-form">
           <div class="bb-form-grid">
             <div class="bb-field"><label>SKU *</label><input id="bb-pf-sku" required placeholder="e.g. MCU-003" /></div>
-            <div class="bb-field"><label>Category *</label><input id="bb-pf-cat" value="microcontrollers" required /></div>
+            <div class="bb-field">
+              <label>Category *</label>
+              <select id="bb-pf-cat" required></select>
+              <div id="bb-pf-cat-new-row" style="display:none;gap:0.35rem;align-items:center;margin-top:0.35rem">
+                <input id="bb-pf-cat-new-input" type="text" placeholder="e.g. power-supply" style="flex:1;min-width:0" />
+                <button type="button" class="bb-btn bb-btn--sm bb-btn--primary" id="bb-pf-cat-new-add">Add</button>
+                <button type="button" class="bb-btn bb-btn--sm" id="bb-pf-cat-new-cancel" title="Cancel">✕</button>
+              </div>
+            </div>
             <div class="bb-field"><label>Part Name *</label><input id="bb-pf-name" required /></div>
             <div class="bb-field"><label>Value / Spec</label><input id="bb-pf-spec" /></div>
             <div class="bb-field"><label>Package</label><input id="bb-pf-pkg" /></div>
@@ -1119,6 +1172,42 @@
     document.getElementById("bb-pf-final-qty").addEventListener("input", recalcBbUnitCost);
     document.getElementById("bb-pf-final-cost").addEventListener("input", recalcBbUnitCost);
 
+    document.getElementById("bb-pf-import-url").addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        document.getElementById("bb-pf-import-btn").click();
+      }
+    });
+
+    document.getElementById("bb-pf-cat").addEventListener("change", (e) => {
+      const row = document.getElementById("bb-pf-cat-new-row");
+      const inp = document.getElementById("bb-pf-cat-new-input");
+      if (e.target.value === "__new__") {
+        row.style.display = "flex";
+        inp.value = "";
+        inp.focus();
+      } else {
+        row.style.display = "none";
+        prevBbCategory = e.target.value;
+      }
+    });
+    document.getElementById("bb-pf-cat-new-add").addEventListener("click", commitBbNewCategory);
+    document.getElementById("bb-pf-cat-new-cancel").addEventListener("click", () => {
+      document.getElementById("bb-pf-cat-new-row").style.display = "none";
+      document.getElementById("bb-pf-cat").value = prevBbCategory || "microcontrollers";
+      document.getElementById("bb-pf-cat").focus();
+    });
+    document.getElementById("bb-pf-cat-new-input").addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        commitBbNewCategory();
+      } else if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        document.getElementById("bb-pf-cat-new-cancel").click();
+      }
+    });
+
     document.getElementById("bb-pf-import-btn").addEventListener("click", async () => {
       const urlEl = document.getElementById("bb-pf-import-url");
       const btn = document.getElementById("bb-pf-import-btn");
@@ -1138,7 +1227,10 @@
         });
         const skuEl = document.getElementById("bb-pf-sku");
         if (!skuEl.readOnly && !skuEl.value.trim() && d.suggested_sku) skuEl.value = d.suggested_sku;
-        if (d.category) document.getElementById("bb-pf-cat").value = d.category;
+        if (d.category) {
+          populateBbCategorySelect(d.category);
+          document.getElementById("bb-pf-cat-new-row").style.display = "none";
+        }
         if (d.name) document.getElementById("bb-pf-name").value = d.name;
         if (d.spec) document.getElementById("bb-pf-spec").value = d.spec;
         if (d.package) document.getElementById("bb-pf-pkg").value = d.package;
@@ -1188,9 +1280,15 @@
 
     document.getElementById("bb-part-form").addEventListener("submit", async (e) => {
       e.preventDefault();
+      const catNewRow = document.getElementById("bb-pf-cat-new-row");
+      const catNewInp = document.getElementById("bb-pf-cat-new-input");
+      if (catNewRow && catNewRow.style.display !== "none" && catNewInp && catNewInp.value.trim()) {
+        commitBbNewCategory();
+      }
+      const rawCat = document.getElementById("bb-pf-cat").value;
       const payload = {
         sku: document.getElementById("bb-pf-sku").value.trim(),
-        category: document.getElementById("bb-pf-cat").value.trim() || "hardware",
+        category: (rawCat && rawCat !== "__new__" ? rawCat.trim() : "") || "hardware",
         name: document.getElementById("bb-pf-name").value.trim(),
         spec: document.getElementById("bb-pf-spec").value.trim(),
         package: document.getElementById("bb-pf-pkg").value.trim(),
@@ -1333,13 +1431,23 @@
 
   async function refreshLookupLists() {
     try {
-      const [locs, sups] = await Promise.all([invFetch("/api/locations"), invFetch("/api/suppliers")]);
+      const [locs, sups, parts] = await Promise.all([
+        invFetch("/api/locations"),
+        invFetch("/api/suppliers"),
+        invFetch("/api/parts").catch(() => []),
+      ]);
       cachedLocations = locs;
       cachedSuppliers = sups;
+      if (Array.isArray(parts)) {
+        for (const p of parts) {
+          if (p && p.category) customBbCategories.add(p.category);
+        }
+      }
       const locList = document.getElementById("bb-loc-list");
       const supList = document.getElementById("bb-sup-list");
       if (locList) locList.innerHTML = locs.map((l) => `<option value="${esc(l.code)}">`).join("");
       if (supList) supList.innerHTML = sups.map((s) => `<option value="${esc(s.name)}">`).join("");
+      populateBbCategorySelect(document.getElementById("bb-pf-cat")?.value || prevBbCategory);
     } catch (_) {}
   }
 
@@ -1395,7 +1503,8 @@
     document.getElementById("bb-part-modal-title").textContent = p ? `Edit Part ${p.sku}` : "Add New Part";
     document.getElementById("bb-pf-sku").value = p ? p.sku : "";
     document.getElementById("bb-pf-sku").readOnly = !!p;
-    document.getElementById("bb-pf-cat").value = p ? p.category : (defaultCat || "microcontrollers");
+    document.getElementById("bb-pf-cat-new-row").style.display = "none";
+    populateBbCategorySelect(p ? p.category : (defaultCat || "microcontrollers"));
     document.getElementById("bb-pf-name").value = p ? p.name : "";
     document.getElementById("bb-pf-spec").value = p ? p.spec : "";
     document.getElementById("bb-pf-pkg").value = p ? p.package : "";

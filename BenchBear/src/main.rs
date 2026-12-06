@@ -25,7 +25,7 @@ use crate::db::Database;
 use crate::models::Snapshot;
 
 #[derive(Parser)]
-#[command(name = "benchbear", version, about = "BenchBear - BenchBear, Inventory, Locations, Suppliers & Barcode Engine")]
+#[command(name = "benchbear", version, about = "BenchBear - Projects Wiki, Inventory, Locations, Suppliers & Barcode Engine")]
 struct Cli {
     #[arg(long, global = true, help = "Path to wiki root directory")]
     wiki_root: Option<PathBuf>,

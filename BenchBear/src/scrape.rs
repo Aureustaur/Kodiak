@@ -421,8 +421,8 @@ pub fn enrich_draft_from_html(draft: &mut ProductUrlDraft, html: &str) {
 }
 
 pub fn finalize_draft(draft: &mut ProductUrlDraft, db: &Database) -> Result<()> {
+    draft.category = classify_part_category_fields(&draft.name, &draft.spec, &draft.description);
     let combined = format!("{} {} {}", draft.name, draft.spec, draft.description);
-    draft.category = classify_part_category(&combined);
 
     if draft.package.is_empty() {
         draft.package = detect_package(&combined);
@@ -805,31 +805,163 @@ fn detect_supplier_name(host: &str) -> String {
     }
 }
 
-fn classify_part_category(text: &str) -> String {
-    let lower = text.to_ascii_lowercase();
-    if ["esp32", "rp2040", "stm32", "arduino", "teensy", "pico", "atmega", "microcontroller", "dev board", "feather"]
-        .iter()
-        .any(|k| lower.contains(k))
-    {
-        "microcontrollers".to_string()
-    } else if ["sensor", "oled", "lcd", "tft", "e-ink", "eink", "gps", "imu", "accelerometer", "ultrasonic", "bme280", "ds18b20", "display", "camera", "lidar", "rfid"]
-        .iter()
-        .any(|k| lower.contains(k))
-    {
-        "sensors-modules".to_string()
-    } else if ["connector", "jst", "xt60", "xt30", "usb-c", "header", "socket", "terminal", "crimp", "dupont", "pin header", "plug"]
-        .iter()
-        .any(|k| lower.contains(k))
-    {
-        "connectors".to_string()
-    } else if ["resistor", "capacitor", "inductor", "mlcc", "diode", "mosfet", "transistor", "led ", "potentiometer", "crystal", "oscillator"]
-        .iter()
-        .any(|k| lower.contains(k))
-    {
-        "passives".to_string()
+fn strip_compatibility_clauses(lower: &str) -> String {
+    if let Ok(re) = Regex::new(r"(?i)\b(?:for|compatible\s+with|works\s+with|used\s+with|fits|suitable\s+for|ideal\s+for)\s+[^,;.|()\[\]]{1,80}") {
+        re.replace_all(lower, " ").into_owned()
     } else {
-        "hardware".to_string()
+        lower.to_string()
     }
+}
+
+fn contains_kw(haystack: &str, kw: &str) -> bool {
+    if kw.len() <= 4 && kw.chars().all(|c| c.is_ascii_alphanumeric()) {
+        let bytes = haystack.as_bytes();
+        let mut start = 0;
+        while let Some(pos) = haystack[start..].find(kw) {
+            let abs = start + pos;
+            let before_ok = abs == 0 || !bytes[abs - 1].is_ascii_alphanumeric();
+            let after_idx = abs + kw.len();
+            let after_ok = after_idx >= bytes.len() || !bytes[after_idx].is_ascii_alphanumeric();
+            if before_ok && after_ok {
+                return true;
+            }
+            start = abs + 1;
+        }
+        false
+    } else {
+        haystack.contains(kw)
+    }
+}
+
+fn find_matching_kw<'a>(haystack: &str, kws: &[&'a str]) -> Option<&'a str> {
+    kws.iter().copied().find(|k| contains_kw(haystack, k))
+}
+
+fn classify_part_category_text_with_reason(text: &str) -> Option<(String, String)> {
+    let lower = text.to_ascii_lowercase();
+    let stripped = strip_compatibility_clauses(&lower);
+    let sensor_module_kws = [
+        "sensor", "bme280", "bmp280", "dht11", "dht22", "ds18b20",
+        "ina219", "qmc5883", "hmc5883", "mpu6050", "oled", "lcd", "tft",
+        "e-ink", "eink", "display", "gps", "imu", "compass",
+        "accelerometer", "gyroscope", "ultrasonic", "camera", "lidar",
+        "rfid", "nfc", "transceiver", "lora", "nrf24", "rtc",
+        "real time clock", "ds1307", "ds3231", "dac", "adc", "pcm5102",
+        "pcm1808", "max98357", "amplifier", "multiplexer", "mux",
+        "breakout", "charger", "charging module", "charge controller",
+        "mppt", "motor controller", "motor driver", "bldc",
+        "buck converter", "boost converter", "voltage regulator",
+        "relay", "ssr-",
+    ];
+    let mcu_board_kws = [
+        "esp32", "rp2040", "stm32", "arduino", "teensy", "pico",
+        "atmega", "microcontroller", "dev board", "development board",
+        "feather", "devkit",
+    ];
+    let mcu_primary_kws = [
+        "esp32", "rp2040", "pico", "stm32", "teensy",
+        "microcontroller", "dev board", "development board", "devkit",
+        "feather", "arduino uno", "arduino nano", "arduino mega",
+    ];
+    let hardware_kws = [
+        "speaker", "loudspeaker", "buzzer", "push button", "rotary switch",
+        "toggle switch", "rocker switch", "tactile switch", "standoff",
+        "heatsink", "enclosure", "cooling fan",
+    ];
+    let connector_kws = [
+        "connector", "jst", "xt60", "xt30", "header", "socket",
+        "terminal", "crimp", "dupont", "pin header", "plug",
+    ];
+    let passive_kws = [
+        "resistor", "capacitor", "inductor", "mlcc", "diode", "mosfet",
+        "transistor", "led", "potentiometer", "crystal", "oscillator",
+    ];
+
+    let sensor_match = find_matching_kw(&stripped, &sensor_module_kws)
+        .or_else(|| find_matching_kw(&lower, &sensor_module_kws));
+    let mcu_match = find_matching_kw(&stripped, &mcu_board_kws);
+    let mcu_primary = find_matching_kw(&stripped, &mcu_primary_kws);
+    let hardware_match = find_matching_kw(&stripped, &hardware_kws);
+
+    if let Some(kw) = mcu_match {
+        if sensor_match.is_none() || mcu_primary.is_some() {
+            let hit = mcu_primary.unwrap_or(kw);
+            return Some((
+                "microcontrollers".to_string(),
+                format!("Matched MCU keyword '{}'", hit),
+            ));
+        }
+    }
+
+    if let Some(hw) = hardware_match {
+        let is_speaker = hw == "speaker" || hw == "loudspeaker";
+        let is_module_breakout = find_matching_kw(&stripped, &["sensor", "breakout", "dac", "adc"]).is_some();
+        if is_speaker || (!is_module_breakout && sensor_match.is_none()) {
+            return Some((
+                "hardware".to_string(),
+                format!("Matched hardware keyword '{}'", hw),
+            ));
+        }
+    }
+
+    if let Some(kw) = sensor_match {
+        return Some((
+            "sensors-modules".to_string(),
+            format!("Matched sensor/module keyword '{}'", kw),
+        ));
+    }
+
+    if let Some(kw) = find_matching_kw(&stripped, &connector_kws) {
+        return Some((
+            "connectors".to_string(),
+            format!("Matched connector keyword '{}'", kw),
+        ));
+    }
+    if stripped.contains("usb-c")
+        && !["charger", "charging", "module", "board"]
+            .iter()
+            .any(|k| stripped.contains(k))
+    {
+        return Some((
+            "connectors".to_string(),
+            "Matched connector keyword 'usb-c'".to_string(),
+        ));
+    }
+
+    if let Some(kw) = find_matching_kw(&stripped, &passive_kws) {
+        return Some((
+            "passives".to_string(),
+            format!("Matched passive component keyword '{}'", kw),
+        ));
+    }
+
+    None
+}
+
+pub fn classify_part_category_with_reason(
+    name: &str,
+    spec: &str,
+    description: &str,
+) -> (String, String) {
+    let primary = format!("{} {}", name, spec);
+    if let Some((cat, reason)) = classify_part_category_text_with_reason(&primary) {
+        return (cat, reason);
+    }
+    if let Some((cat, reason)) = classify_part_category_text_with_reason(description) {
+        return (cat, format!("{} (from description)", reason));
+    }
+    ("hardware".to_string(), "Default fallback".to_string())
+}
+
+fn classify_part_category_fields(name: &str, spec: &str, description: &str) -> String {
+    classify_part_category_with_reason(name, spec, description).0
+}
+
+#[allow(dead_code)]
+fn classify_part_category(text: &str) -> String {
+    classify_part_category_text_with_reason(text)
+        .map(|(c, _)| c)
+        .unwrap_or_else(|| "hardware".to_string())
 }
 
 fn detect_package(text: &str) -> String {
@@ -1349,5 +1481,70 @@ mod tests {
         assert!(!blocked.fetched);
         assert!(blocked.blocked);
         assert!(!blocked.warning.is_empty());
+    }
+
+    #[test]
+    fn classifies_sensor_for_arduino_as_sensors_modules() {
+        let db = Database::open_in_memory().unwrap();
+        let url = "https://www.amazon.com/dp/B0HLRP6LM3";
+        let mut draft = base_draft_from_url(url, "www.amazon.com");
+        draft.name = "WCDZSU 2PCS BME280 3.3V Temperature Humidity Pressure Sensor Module for Arduino Raspberry Pi".to_string();
+        draft.description = "Compatible with Arduino and ESP32 microcontrollers via I2C or SPI.".to_string();
+        finalize_draft(&mut draft, &db).unwrap();
+
+        assert_eq!(draft.category, "sensors-modules");
+        assert_eq!(draft.suggested_sku, "SEN-001");
+    }
+
+    #[test]
+    fn classifies_modules_speakers_and_mcus_accurately() {
+        assert_eq!(
+            classify_part_category_with_reason(
+                "Ultra-mini USB Type C 3.7V Lithium Battery Charger",
+                "4.2V Charging Module with Protection",
+                ""
+            ).0,
+            "sensors-modules"
+        );
+        assert_eq!(
+            classify_part_category_with_reason(
+                "Semtech LLCC68 LORA UART Serial Transceiver Module",
+                "915MHz AT Command 22 dBm",
+                ""
+            ).0,
+            "sensors-modules"
+        );
+        assert_eq!(
+            classify_part_category_with_reason(
+                "HiLetgo 3D Printer Reprap Smart Controller 12864 LCD",
+                "Display with Smart Controller Board",
+                ""
+            ).0,
+            "sensors-modules"
+        );
+        assert_eq!(
+            classify_part_category_with_reason(
+                "PCM5102 I2S IIS Lossless Digital Audio DAC Decoder Module",
+                "Stereo DAC Digital-to-Analog",
+                ""
+            ).0,
+            "sensors-modules"
+        );
+        assert_eq!(
+            classify_part_category_with_reason(
+                "1.96inch/50mm 5W 4 Ohm Audio Stereo Speaker Round",
+                "Loudspeaker with 2PCS 3Wx2 DC 5V Digital Amplifier",
+                ""
+            ).0,
+            "hardware"
+        );
+        assert_eq!(
+            classify_part_category_with_reason(
+                "RP2040 4MB Dual Core Board",
+                "with Type-C USB 264KB SRAM for Raspberry Pi",
+                ""
+            ).0,
+            "microcontrollers"
+        );
     }
 }

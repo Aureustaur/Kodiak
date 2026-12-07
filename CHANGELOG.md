@@ -7,6 +7,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.3.7] — 2026-12-07
+
+### Added
+
+- **BenchBear v1.5.0 Multiple Wiki Project Folders (`BenchBear/wiki_config.py`, `BenchBear/make_wiki.py`, `BenchBear/sync_api.py`, `BenchBear/docs/extra.js`)**:
+  - Index projects from any number of folders via `projects_dirs = [...]` or `PROJECTS_DIRS`, with `realpath` de-duplication and automatic disambiguation of identically named projects across roots. The legacy single `projects_dir` key keeps working.
+  - Added `GET /folders`, `GET /folders/suggest`, `GET /folders/list`, and `POST /folders` (`add` / `remove` with automatic catalog rescan), plus a **Wiki Project Folders** card in Settings with a red **Remove** button and a **Browse...** in-browser folder picker (Home, drive and mount shortcuts, **Up**, **Show hidden**, **Use Path**, **Add This Folder**).
+- **BenchBear v1.5.0 Project Article PDF Export & Print (`BenchBear/wiki_pdf.py`, `BenchBear/sync_api.py`, `BenchBear/docs/extra.js`)**:
+  - Added a zero-dependency pure-Python PDF renderer and `GET /export-pdf?slug=...` with `realpath` containment, plus **Export PDF** and **Print** buttons under every project summary title, **Export PDF** in Quick Peek, and a clean `@media print` layout.
+- **BenchBear v1.5.0 Database & Storage Sizes in Settings (`BenchBear/src/web.rs`, `BenchBear/docs/extra.js`, `BenchBear/docs/settings.md`)**:
+  - Extended `/api/health` with a `storage` block (database including `-wal` / `-shm`, part media size and count, snapshot, audit log, total data directory and wiki docs size) and added **Database Size** / **Part Media** tiles plus a **Storage Breakdown** row.
+- **BenchBear v1.5.0 41-Category Parts Taxonomy (`BenchBear/src/db.rs`, `BenchBear/src/scrape.rs`, `BenchBear/src/ui_page.html`)**:
+  - Replaced the 5 default categories with 41 canonical categories (including `MCU`, `Sensors`, `Displays`, `BMS`, `Motor Drivers`, `Relays & SSRs`, `RF & Wireless`, `3D Printer Parts` and `Completed Projects`), each with a unique 3-letter SKU prefix and readable display name.
+  - Added an `app_meta` table and a one-time automatic category rescan on upgrade that reclassifies legacy parts while preserving manual and custom categories, plus a generated wiki inventory page per category.
+- **BenchBear v1.5.0 Quick Thermal Print Dialog (`BenchBear/src/barcodes/labels.rs`, `BenchBear/src/ui_page.html`)**:
+  - Added **Print Label** and **Print Barcode** buttons on every inventory row and in Part Details, opening a compact `#quickPrintDialog` with live SVG preview, a style switcher (`Part Label`, `Barcode`, `QR`, `Combo`), Phomemo M110 roll presets (default `m110_40x30`), direct Phomemo print, system print, and **Open in Label Studio**.
+
+### Changed
+
+- **BenchBear v1.5.0 Inventory Table & Status Colors (`BenchBear/src/ui_page.html`, `BenchBear/docs/extra.css`)**:
+  - Moved the part photo (or a `No Photo` placeholder) into a `76x76px` far-left **Item** column with the SKU and category stacked below, and stacked row actions into two rows (`Pinout`, `Edit`, delete on top; `Print Label`, `Print Barcode` below).
+  - The delete button is always red, all low-stock indicators use amber instead of red, and the **Clear** filter button is highlighted in amber while a category filter is active.
+- **BenchBear v1.5.0 Header & Settings Layout (`BenchBear/docs/extra.css`, `BenchBear/docs/extra.js`, `BenchBear/docs/settings.md`, `BenchBear/mkdocs.yml`)**:
+  - Moved the Project Explorer, Inventory & Parts, and Settings buttons into the main header row, collapsed top-level navigation to those three entries, and switched the BenchBear docs logo and palette to the BenchBear icon and PCB emerald.
+  - Stacked **Scans, Sync & Maintenance** under a compact **Startup & Updates** card in Settings.
+- **Bundled BenchBear Engine (`BenchBear/`)**: BenchBear is now v1.5.0; `wiki_pdf.py` ships inside Kodiak's BenchBear bundle, `mkdocs.example.yml` is included, and `mkdocs.yml` gains the Settings page.
+
+### Fixed
+
+- **BenchBear v1.5.0 Hidden Pages & Release Packages (`BenchBear/make_wiki.py`)**: Dotfiles in `docs/` are no longer indexed as project pages, and the PDF renderer no longer depends on browser plugins or network access.
+
 ## [1.3.6] — 2026-12-06
 
 ### Added

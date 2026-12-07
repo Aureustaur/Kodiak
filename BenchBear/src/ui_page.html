@@ -7,8 +7,8 @@
 <style>
 :root {
   color-scheme: dark;
-  --header-bg: #a42600;
-  --header-dark: #7a1c00;
+  --header-bg: #1b242d;
+  --header-dark: #131a22;
   --bg: #12151b;
   --surface: #1a1d24;
   --surface-2: #22262f;
@@ -16,10 +16,10 @@
   --border-strong: rgba(148,163,184,0.32);
   --text: #e6e8ee;
   --muted: #94a0b2;
-  --accent: #e06338;
-  --accent-soft: #f07449;
-  --accent-fill: #b8320a;
-  --accent-fill-hover: #cf3a0e;
+  --accent: #25c16b;
+  --accent-soft: #4ade80;
+  --accent-fill: #16804a;
+  --accent-fill-hover: #1b9858;
   --ok: #34d399;
   --warn: #fbbf24;
   --bad: #f87171;
@@ -30,21 +30,21 @@
 body{margin:0;background:var(--bg);color:var(--text);font-family:var(--sans);font-size:14px;line-height:1.45;font-variant-numeric:tabular-nums}
 a{color:var(--accent-soft);text-decoration:none}
 a:hover{text-decoration:underline}
-.topbar{position:sticky;top:0;z-index:40;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;padding:6px 16px;min-height:44px;background:var(--header-bg);color:#f5f3f0;border-bottom:1px solid rgba(0,0,0,0.3);box-shadow:0 2px 8px rgba(0,0,0,0.32)}
+.topbar{position:sticky;top:0;z-index:40;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;padding:6px 16px;min-height:44px;background:var(--header-bg);color:#f5f3f0;border-bottom:1px solid rgba(37,193,107,0.28);box-shadow:0 2px 8px rgba(0,0,0,0.32)}
 .brand{display:flex;align-items:center;gap:8px}
-.brand-logo{height:24px;width:auto;filter:brightness(0) invert(0.95);display:block}
+.brand-logo{height:28px;width:28px;border-radius:6px;display:block}
 .brand h1{margin:0;font-size:1.12rem;font-weight:800;letter-spacing:-0.02em;color:#f5f3f0;line-height:1.1}
 .stats-pills{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 .pill{background:var(--header-dark);border:1px solid rgba(255,255,255,0.16);color:#f0eeeb;border-radius:999px;padding:3px 9px;font-size:.78rem;font-weight:600;white-space:nowrap}
 .pill b{color:#fff}
-.pill.warn b{color:#fecaca}
+.pill.warn b{color:var(--warn)}
 .pill.clickable{cursor:pointer;transition:border-color .15s ease,background .15s ease}
 .pill.clickable:hover{border-color:#fff}
 .topbar .btn,.topbar button{background:var(--header-dark);border-color:rgba(255,255,255,0.22);color:#f0eeeb;padding:4px 10px;font-size:.8rem}
-.topbar .btn:hover,.topbar button:hover{background:#8a2000;border-color:#fff;color:#fff}
+.topbar .btn:hover,.topbar button:hover{background:#24313e;border-color:var(--accent);color:#fff}
 .embed-strip{display:none;flex-wrap:wrap;gap:6px;align-items:center;justify-content:space-between;margin-bottom:8px;padding:5px 10px;background:var(--surface);border:1px solid var(--border);border-radius:8px}
 .embed-strip .pill{background:var(--surface-2);border-color:var(--border);color:var(--text)}
-.embed-strip .pill.warn b{color:var(--bad)}
+.embed-strip .pill.warn b{color:var(--warn)}
 .embed-strip .btn,.embed-strip button{padding:4px 9px;font-size:.79rem}
 body.embedded .topbar{display:none}
 body.embedded .embed-strip{display:flex}
@@ -55,15 +55,17 @@ body.embedded th,body.embedded td{padding:6px 8px;font-size:.84rem}
 input,select,textarea{background:var(--surface-2);color:var(--text);border:1px solid var(--border);border-radius:6px;padding:6px 10px;font-family:var(--sans);font-size:.86rem}
 select{-webkit-appearance:none;appearance:none;background-color:var(--surface-2);color:var(--text);padding-right:28px;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 4.5L6 8l3.5-3.5' stroke='%239aa0aa' stroke-width='1.6' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 9px center;cursor:pointer}
 select option{background:var(--surface-2);color:var(--text)}
-input:focus,select:focus,textarea:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 2px rgba(224,99,56,0.28)}
+input:focus,select:focus,textarea:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 2px rgba(37,193,107,0.28)}
 button,.btn{background:var(--surface-2);color:var(--text);border:1px solid var(--border);border-radius:6px;padding:6px 11px;font-family:var(--sans);font-size:.85rem;font-weight:600;line-height:1.25;cursor:pointer;display:inline-flex;align-items:center;gap:5px;transition:border-color .15s ease,background .15s ease,color .15s ease}
 button:hover,.btn:hover{border-color:var(--accent-soft);color:#fff;text-decoration:none}
 .btn-primary{background:var(--accent-fill);border-color:var(--accent-fill);color:#f5f3f0}
 .btn-primary:hover{background:var(--accent-fill-hover);border-color:var(--accent-soft);color:#fff}
 .btn-sm{padding:3px 8px;font-size:.78rem}
 .btn-danger{border-color:#7f1d1d;color:var(--bad)}
-.btn-ghost-danger{background:transparent;border-color:transparent;color:var(--muted);padding:3px 6px;font-size:.85rem;line-height:1}
-.btn-ghost-danger:hover{color:var(--bad);border-color:rgba(248,113,113,0.4);background:rgba(127,29,29,0.25)}
+.btn-ghost-danger{background:transparent;border-color:transparent;color:var(--bad);font-weight:700;padding:3px 6px;font-size:.88rem;line-height:1}
+.btn-ghost-danger:hover{color:#fca5a5;border-color:rgba(248,113,113,0.45);background:rgba(127,29,29,0.28)}
+.btn-warn-highlight{border-color:rgba(251,191,36,0.55);background:rgba(120,53,15,0.28);color:var(--warn)}
+.btn-warn-highlight:hover{border-color:var(--warn);background:rgba(120,53,15,0.45);color:#fef3c7}
 .app-nav{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 12px;border-bottom:1px solid var(--border);padding-bottom:6px;margin-bottom:10px}
 .tabs{display:flex;flex-wrap:wrap;gap:4px;align-items:center;margin:0;padding:0;border:0}
 .tab-btn{background:transparent;border:1px solid transparent;padding:6px 11px;border-radius:6px;color:var(--muted);font-size:.86rem;font-weight:600}
@@ -85,13 +87,13 @@ button:hover,.btn:hover{border-color:var(--accent-soft);color:#fff;text-decorati
 .inv-toolbar button,.inv-toolbar .btn{height:32px;padding:0 10px;font-size:.82rem}
 .chip-toggle{display:inline-flex;align-items:center;gap:5px;height:32px;padding:0 9px;border-radius:6px;border:1px solid var(--border);background:var(--surface-2);font-size:.81rem;color:var(--muted);cursor:pointer;user-select:none;white-space:nowrap}
 .chip-toggle input{margin:0;accent-color:var(--accent)}
-.chip-toggle:has(input:checked){border-color:rgba(248,113,113,0.55);background:rgba(127,29,29,0.28);color:#fecaca}
+.chip-toggle:has(input:checked){border-color:rgba(251,191,36,0.55);background:rgba(120,53,15,0.3);color:#fde68a}
 .count-pill{font-size:.78rem;color:var(--muted);padding:0 4px;white-space:nowrap}
 .table-wrap{overflow-x:auto;margin:0 -2px}
 table{width:100%;border-collapse:collapse;font-size:.86rem}
 th,td{border-bottom:1px solid var(--border);padding:7px 9px;text-align:left;vertical-align:middle}
 th{background:var(--surface-2);color:var(--muted);font-size:.72rem;font-weight:700;text-transform:uppercase;letter-spacing:.04em;border-bottom:1px solid var(--border-strong);position:sticky;top:0;z-index:2;white-space:nowrap}
-tr:hover td{background:rgba(224,99,56,0.055)}
+tr:hover td{background:rgba(37,193,107,0.06)}
 .num{text-align:right;white-space:nowrap}
 .center{text-align:center}
 .clickable-row{cursor:pointer}
@@ -127,7 +129,7 @@ kbd{background:var(--surface);border:1px solid var(--border);border-radius:4px;p
 .inline-add-row input{flex:1;min-width:0;padding:5px 8px;font-size:.84rem}
 .field-hint{font-size:.74rem;color:var(--muted);margin-top:3px;line-height:1.3}
 .field-hint.warn{color:var(--warn)}
-.img-preview-box.drag-over{border-color:var(--accent);background:rgba(224,99,56,0.12)}
+.img-preview-box.drag-over{border-color:var(--accent);background:rgba(37,193,107,0.12)}
 .dup-banner{background:rgba(120,53,15,0.28);border:1px solid rgba(251,191,36,0.55);border-radius:8px;padding:9px 11px;margin-bottom:10px;font-size:.83rem}
 .dup-banner.is-high{background:rgba(127,29,29,0.32);border-color:rgba(248,113,113,0.6)}
 .dup-banner-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;font-weight:700;color:var(--warn)}
@@ -148,7 +150,23 @@ dialog .field select{padding-right:28px}
 .label-stage svg{box-shadow:0 4px 16px rgba(0,0,0,.25);max-width:100%;height:auto}
 .hidden{display:none}
 .name-cell{display:flex;align-items:center;gap:9px;min-width:0}
-.part-thumb{width:36px;height:36px;object-fit:contain;background:#0e1015;border:1px solid var(--border);border-radius:6px;flex:0 0 auto;cursor:zoom-in}
+.item-col{width:118px;min-width:108px;max-width:128px;vertical-align:middle}
+.item-media-stack{display:flex;flex-direction:column;align-items:center;text-align:center;gap:4px}
+.part-thumb{width:76px;height:76px;object-fit:contain;background:#0e1015;border:1px solid var(--border);border-radius:7px;flex:0 0 auto;cursor:zoom-in;padding:2px}
+.part-thumb-empty{display:flex;align-items:center;justify-content:center;font-size:.66rem;color:var(--muted);border-style:dashed;cursor:pointer;background:var(--surface-2)}
+.item-sku{font-weight:700;font-size:.82rem;line-height:1.15;color:var(--text);word-break:break-word}
+.item-media-stack .cat-tag{max-width:114px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-top:0}
+.actions-col{white-space:nowrap;vertical-align:middle}
+.row-actions-stack{display:inline-flex;flex-direction:column;align-items:flex-end;gap:5px}
+.row-actions-print .btn-print-act{font-size:.74rem;padding:3px 7px;white-space:nowrap;border-color:rgba(37,193,107,0.34);color:var(--accent-soft)}
+.row-actions-print .btn-print-act:hover{border-color:var(--accent);background:rgba(37,193,107,0.12);color:var(--text)}
+#quickPrintDialog{max-width:740px}
+.qp-grid{display:grid;grid-template-columns:minmax(240px,1fr) minmax(260px,1.05fr);gap:14px;align-items:start}
+@media (max-width:680px){.qp-grid{grid-template-columns:1fr}}
+.qp-mode-bar{display:flex;flex-wrap:wrap;gap:5px;margin-bottom:8px}
+.qp-mode-btn{padding:4px 9px;font-size:.78rem}
+.qp-mode-btn.active{background:var(--accent-fill);border-color:var(--accent-fill);color:#fff}
+.qp-row-3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
 .part-title-row{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .cat-tag{display:inline-block;font-size:.7rem;color:var(--muted);background:rgba(148,163,184,0.1);border:1px solid var(--border);border-radius:4px;padding:0 5px;line-height:1.5;margin-top:2px;cursor:pointer}
 .cat-tag:hover{border-color:var(--accent);color:var(--text)}
@@ -159,8 +177,8 @@ dialog .field select{padding-right:28px}
 .qty-stepper button{border:0;border-radius:0;background:transparent;padding:2px 7px;font-size:.82rem;font-weight:700;color:var(--muted);min-width:24px;justify-content:center}
 .qty-stepper button:hover{background:rgba(255,255,255,0.08);color:#fff}
 .qty-stepper .qty-val{min-width:28px;text-align:center;font-weight:700;font-size:.86rem;padding:0 3px}
-.qty-stepper.is-low{border-color:rgba(248,113,113,0.5);background:rgba(127,29,29,0.22)}
-.qty-stepper.is-low .qty-val{color:var(--bad)}
+.qty-stepper.is-low{border-color:rgba(251,191,36,0.55);background:rgba(120,53,15,0.24)}
+.qty-stepper.is-low .qty-val{color:var(--warn)}
 .qty-min{font-size:.7rem;color:var(--muted)}
 .cost-cell{line-height:1.3}
 .cost-unit{font-weight:600}
@@ -209,6 +227,51 @@ dialog .field select{padding-right:28px}
 .export-actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}
 .export-local-box{margin-top:12px;padding:11px 12px;background:var(--surface-2);border:1px solid var(--border);border-radius:8px;font-size:.83rem;color:var(--muted)}
 .export-local-box strong{color:var(--text)}
+html[data-bb-theme="light"]{
+  color-scheme:light;
+  --header-bg:#ffffff;
+  --header-dark:#eef2f6;
+  --bg:#f4f6f8;
+  --surface:#ffffff;
+  --surface-2:#f1f5f9;
+  --border:rgba(15,23,42,0.14);
+  --border-strong:rgba(15,23,42,0.26);
+  --text:#0f172a;
+  --muted:#475569;
+  --accent:#15803d;
+  --accent-soft:#166534;
+  --accent-fill:#15803d;
+  --accent-fill-hover:#166534;
+  --ok:#15803d;
+  --warn:#b45309;
+  --bad:#b91c1c;
+}
+html[data-bb-theme="light"] .topbar{color:#0f172a;border-bottom:1px solid rgba(21,128,61,0.28);box-shadow:0 2px 8px rgba(15,23,42,0.08)}
+html[data-bb-theme="light"] .brand h1{color:#0f172a}
+html[data-bb-theme="light"] .pill{background:var(--header-dark);border-color:rgba(15,23,42,0.15);color:#1e293b}
+html[data-bb-theme="light"] .pill b{color:#0f172a}
+html[data-bb-theme="light"] .pill.warn b{color:var(--warn)}
+html[data-bb-theme="light"] .qty-stepper.is-low{border-color:rgba(180,83,9,0.45);background:rgba(245,158,11,0.12)}
+html[data-bb-theme="light"] .chip-toggle:has(input:checked){border-color:rgba(180,83,9,0.5);background:rgba(245,158,11,0.14);color:#92400e}
+html[data-bb-theme="light"] .btn-warn-highlight{border-color:rgba(180,83,9,0.5);background:rgba(245,158,11,0.14);color:#92400e}
+html[data-bb-theme="light"] .btn-warn-highlight:hover{border-color:var(--warn);background:rgba(245,158,11,0.24);color:#78350f}
+html[data-bb-theme="light"] .topbar .btn,
+html[data-bb-theme="light"] .topbar button{background:var(--header-dark);border-color:rgba(15,23,42,0.18);color:#0f172a}
+html[data-bb-theme="light"] .topbar .btn:hover,
+html[data-bb-theme="light"] .topbar button:hover{background:#e2e8f0;border-color:var(--accent);color:#0f172a}
+html[data-bb-theme="light"] .btn:hover,
+html[data-bb-theme="light"] button:hover{color:#0f172a}
+html[data-bb-theme="light"] .btn-primary{color:#ffffff}
+html[data-bb-theme="light"] .btn-primary:hover{color:#ffffff}
+html[data-bb-theme="light"] .dialog-header h3,
+html[data-bb-theme="light"] .export-card h4{color:#0f172a}
+html[data-bb-theme="light"] .toast{background:#ffffff;color:#0f172a;box-shadow:0 8px 24px rgba(15,23,42,0.16)}
+html[data-bb-theme="light"] select option{background:#ffffff;color:#0f172a}
+html[data-bb-theme="light"] .part-thumb{background:#ffffff}
+html[data-bb-theme="light"] .part-thumb-empty{background:var(--surface-2)}
+html[data-bb-theme="light"] .btn-ghost-danger,
+html[data-bb-theme="light"] .btn-ghost-danger:hover{color:var(--bad)}
+html[data-bb-theme="light"] .btn-ghost-danger:hover{background:rgba(185,28,28,0.1);border-color:rgba(185,28,28,0.35)}
 </style>
 </head>
 <body>
@@ -223,6 +286,7 @@ dialog .field select{padding-right:28px}
     <span class="pill" id="statValue">Value: <b>$-</b></span>
     <span class="pill warn clickable" id="statLow" onclick="toggleLowStockFilter()" title="Click to filter low stock">Low: <b>-</b></span>
     <a class="btn" id="wikiHomeLink" href="#">Explorer</a>
+    <button type="button" id="themeToggleBtn" onclick="toggleHubTheme()" title="Switch Light or Dark palette">Light</button>
     <button type="button" onclick="openExportModal()">Export</button>
     <button type="button" id="checkUpdateBtn" onclick="openUpdateCheck(true)">Updates</button>
   </div>
@@ -304,7 +368,7 @@ dialog .field select{padding-right:28px}
         <label class="chip-toggle">
           <input type="checkbox" id="invLowOnly" onchange="onFilterChanged()" /> Low Stock
         </label>
-        <button type="button" id="invClearBtn" class="btn-sm hidden" onclick="clearInventoryFilters()" title="Clear search and filters">Clear</button>
+        <button type="button" id="invClearBtn" class="btn-sm btn-warn-highlight hidden" onclick="clearInventoryFilters()" title="Clear search and filters">Clear</button>
         <span id="invCountBadge" class="count-pill"></span>
         <div style="display:flex;gap:6px;margin-left:auto">
           <button type="button" onclick="openCategoryAuditModal()" title="Re-check existing parts to verify they are in the right category">Audit Categories</button>
@@ -315,7 +379,7 @@ dialog .field select{padding-right:28px}
         <table>
           <thead>
             <tr>
-              <th>SKU</th><th>Part &amp; Spec</th><th class="center">Stock</th>
+              <th class="center">Item</th><th>Part &amp; Spec</th><th class="center">Stock</th>
               <th class="num">Cost / Value</th><th>Bin</th><th>Supplier / MPN</th><th class="num">Actions</th>
             </tr>
           </thead>
@@ -417,6 +481,8 @@ dialog .field select{padding-right:28px}
             <label>Barcode Type</label>
             <select id="lblBarcode" onchange="updateLabelPreview()">
               <option value="combo">Combo (QR + Code 128)</option>
+              <option value="text">Part Label (Text Only)</option>
+              <option value="barcode_only">Barcode Only (Code 128)</option>
               <option value="code128">Code 128 (1D)</option>
               <option value="qr">QR Code (2D)</option>
             </select>
@@ -746,6 +812,7 @@ dialog .field select{padding-right:28px}
     <div id="lightboxMeta" style="margin-top:8px;font-size:.82rem;color:var(--muted)"></div>
   </div>
   <div class="dialog-footer">
+    <button type="button" id="lightboxSwitchBtn" class="pinout-pill-btn hidden" style="margin-right:auto" onclick="toggleLightboxView()">Pinout View</button>
     <a id="lightboxNewTab" class="btn" target="_blank" rel="noopener">Open Full Image</a>
     <button type="button" class="btn-primary" onclick="document.getElementById('imgLightbox').close()">Close</button>
   </div>
@@ -818,6 +885,68 @@ dialog .field select{padding-right:28px}
   </div>
   <div class="dialog-footer">
     <button type="button" class="btn-primary" onclick="document.getElementById('exportDialog').close()">Close</button>
+  </div>
+</dialog>
+
+<!-- QUICK THERMAL PRINT MODAL -->
+<dialog id="quickPrintDialog">
+  <div class="dialog-header">
+    <h3 id="qpTitle">Print Label</h3>
+    <button type="button" class="btn-sm" onclick="document.getElementById('quickPrintDialog').close()" aria-label="Close">Close</button>
+  </div>
+  <div class="dialog-body">
+    <div class="qp-grid">
+      <div>
+        <div class="qp-mode-bar" role="group" aria-label="Label layout style">
+          <button type="button" class="btn-sm qp-mode-btn" data-qp-style="text" onclick="setQuickPrintStyle('text')">Part Label</button>
+          <button type="button" class="btn-sm qp-mode-btn" data-qp-style="barcode_only" onclick="setQuickPrintStyle('barcode_only')">Barcode</button>
+          <button type="button" class="btn-sm qp-mode-btn" data-qp-style="qr" onclick="setQuickPrintStyle('qr')">QR</button>
+          <button type="button" class="btn-sm qp-mode-btn" data-qp-style="combo" onclick="setQuickPrintStyle('combo')">Combo</button>
+        </div>
+        <div id="qpPreviewStage" class="label-stage">Loading preview...</div>
+        <div id="qpDimSummary" class="field-hint" style="text-align:center;margin-top:6px"></div>
+      </div>
+      <div>
+        <div class="field" style="margin-bottom:9px">
+          <label for="qpPreset">Thermal Roll Size</label>
+          <select id="qpPreset" onchange="onQuickPrintPresetChanged()"></select>
+        </div>
+        <div class="field" style="margin-bottom:9px">
+          <label for="qpDevice">Phomemo / Thermal Device</label>
+          <div class="input-with-btn">
+            <input id="qpDevice" list="phomemoDevList" value="/dev/usb/lp0" placeholder="/dev/usb/lp0, /dev/rfcomm0, /dev/cu.Phomemo*, COM3" />
+            <button type="button" class="btn-inline" onclick="scanQuickPrintDevices(false)">Scan</button>
+          </div>
+        </div>
+        <div class="qp-row-3">
+          <div class="field">
+            <label for="qpDensity">Darkness (1-15)</label>
+            <input id="qpDensity" type="number" min="1" max="15" value="10" />
+          </div>
+          <div class="field">
+            <label for="qpMedia">Media</label>
+            <select id="qpMedia">
+              <option value="gap">Gap / Die-Cut</option>
+              <option value="continuous">Continuous</option>
+              <option value="black_mark">Black Mark</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="qpCopies">Copies</label>
+            <input id="qpCopies" type="number" min="1" max="50" value="1" />
+          </div>
+        </div>
+        <div id="qpStatus" class="field-hint" style="margin-top:8px"></div>
+        <div class="field-hint" style="margin-top:6px">
+          Direct driverless print for Phomemo M110 / M120 / M200 / M220, or use System Print for any OS label printer driver.
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="dialog-footer">
+    <button type="button" onclick="openQuickPrintInStudio()">Open in Label Studio</button>
+    <button type="button" onclick="quickPrintSystem()">System Print</button>
+    <button type="button" class="btn-primary" onclick="quickPrintToPhomemo()">Print to Phomemo</button>
   </div>
 </dialog>
 
@@ -1078,10 +1207,63 @@ function updateHeaderStats() {
   }
 }
 
-const DEFAULT_CATEGORIES = ["microcontrollers", "sensors-modules", "passives", "connectors", "hardware"];
+const CATEGORY_CATALOG = [
+  { slug: "passives", label: "Passives", prefix: "PAS" },
+  { slug: "analog-parts", label: "Analog Parts", prefix: "ANA" },
+  { slug: "digital-parts", label: "Digital Parts", prefix: "DIG" },
+  { slug: "mcu", label: "MCU", prefix: "MCU" },
+  { slug: "prototyping-and-pcbs", label: "Prototyping & PCBs", prefix: "PCB" },
+  { slug: "single-board-computers", label: "Single Board Computers", prefix: "SBC" },
+  { slug: "computers", label: "Computers", prefix: "CMP" },
+  { slug: "storage-and-memory", label: "Storage & Memory", prefix: "STR" },
+  { slug: "rf-and-wireless", label: "RF & Wireless", prefix: "RFW" },
+  { slug: "networking", label: "Networking", prefix: "NET" },
+  { slug: "sensors", label: "Sensors", prefix: "SEN" },
+  { slug: "optics-and-cameras", label: "Optics & Cameras", prefix: "CAM" },
+  { slug: "displays", label: "Displays", prefix: "DSP" },
+  { slug: "leds", label: "LEDs", prefix: "LED" },
+  { slug: "audio-devices", label: "Audio Devices", prefix: "AUD" },
+  { slug: "input-devices", label: "Input Devices", prefix: "INP" },
+  { slug: "stand-alone-modules", label: "Stand Alone Modules", prefix: "MOD" },
+  { slug: "power-modules", label: "Power Modules", prefix: "PWR" },
+  { slug: "power-supplies", label: "Power Supplies", prefix: "PSU" },
+  { slug: "batteries", label: "Batteries", prefix: "BAT" },
+  { slug: "bms", label: "BMS", prefix: "BMS" },
+  { slug: "switches", label: "Switches", prefix: "SWT" },
+  { slug: "buttons", label: "Buttons", prefix: "BTN" },
+  { slug: "relays-and-switching", label: "Relays & SSRs", prefix: "RLY" },
+  { slug: "fans", label: "Fans", prefix: "FAN" },
+  { slug: "thermal-and-cooling", label: "Thermal & Cooling", prefix: "THM" },
+  { slug: "motors", label: "Motors", prefix: "MTR" },
+  { slug: "motor-drivers", label: "Motor Drivers", prefix: "DRV" },
+  { slug: "mechanical-and-motion", label: "Mechanical & Motion", prefix: "MCH" },
+  { slug: "3d-printer-parts", label: "3D Printer Parts", prefix: "3DP" },
+  { slug: "filament-and-resin", label: "Filament & Resin", prefix: "FIL" },
+  { slug: "enclosures-and-cases", label: "Enclosures & Cases", prefix: "ENC" },
+  { slug: "hardware", label: "Hardware", prefix: "HDW" },
+  { slug: "connectors", label: "Connectors", prefix: "CON" },
+  { slug: "wires", label: "Wires", prefix: "WIR" },
+  { slug: "cables", label: "Cables", prefix: "CBL" },
+  { slug: "soldering-supplies", label: "Soldering Supplies", prefix: "SLD" },
+  { slug: "adhesives-and-consumables", label: "Adhesives & Consumables", prefix: "ADH" },
+  { slug: "tools", label: "Tools", prefix: "TLS" },
+  { slug: "test-and-measurement", label: "Test & Measurement", prefix: "TST" },
+  { slug: "completed-projects", label: "Completed Projects", prefix: "PRJ" }
+];
+const DEFAULT_CATEGORIES = CATEGORY_CATALOG.map(c => c.slug);
+const CATEGORY_LABELS = Object.fromEntries([
+  ...CATEGORY_CATALOG.map(c => [c.slug, c.label]),
+  ["microcontrollers", "Microcontrollers"],
+  ["sensors-modules", "Sensors & Modules"]
+]);
+const CATEGORY_PREFIXES = Object.fromEntries([
+  ...CATEGORY_CATALOG.map(c => [c.slug, c.prefix]),
+  ["microcontrollers", "MCU"],
+  ["sensors-modules", "SEN"]
+]);
 const DEFAULT_PACKAGES = ["Module", "SMD", "THT", "0402", "0603", "0805", "1206", "SOT-23", "TO-92", "TO-220", "DIP-8", "SOIC-8", "QFN", "LQFP", "Breakout"];
 const customModalOptions = { categories: new Set(), locations: new Set(), suppliers: new Set() };
-const partModalState = { isEdit: false, skuAuto: true, prevCat: "microcontrollers", prevLoc: "", prevSup: "", skuReqId: 0, dupDismissedKey: "" };
+const partModalState = { isEdit: false, skuAuto: true, prevCat: "mcu", prevLoc: "", prevSup: "", skuReqId: 0, dupDismissedKey: "" };
 let dupCheckTimer = null;
 const catAuditState = { items: [], selected: new Map() };
 
@@ -1090,9 +1272,21 @@ function normalizeCategorySlug(raw) {
     .trim()
     .replace(/\.md$/i, "")
     .toLowerCase()
+    .replace(/&/g, "-and-")
     .replace(/[\s_]+/g, "-")
     .replace(/-+/g, "-")
     .replace(/^-+|-+$/g, "");
+}
+
+function formatCategoryLabel(slug) {
+  const norm = normalizeCategorySlug(slug);
+  if (CATEGORY_LABELS[norm]) return CATEGORY_LABELS[norm];
+  if (!norm) return "";
+  return norm
+    .split("-")
+    .filter(Boolean)
+    .map(w => w.charAt(0).toUpperCase() + w.slice(1))
+    .join(" ");
 }
 
 function getAllCategories() {
@@ -1103,7 +1297,9 @@ function getAllCategories() {
   for (const c of customModalOptions.categories) {
     if (c) set.add(c);
   }
-  return [...set].sort();
+  return [...set].sort((a, b) =>
+    formatCategoryLabel(a).localeCompare(formatCategoryLabel(b), undefined, { sensitivity: "base" })
+  );
 }
 
 function populatePartFormSelects() {
@@ -1112,7 +1308,7 @@ function populatePartFormSelects() {
     const prev = catSel.value;
     const cats = getAllCategories();
     catSel.innerHTML =
-      cats.map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join("") +
+      cats.map(c => `<option value="${esc(c)}">${esc(formatCategoryLabel(c))}</option>`).join("") +
       `<option value="__new__">+ Add new category...</option>`;
     if (prev && prev !== "__new__" && cats.includes(prev)) catSel.value = prev;
   }
@@ -1160,10 +1356,12 @@ function populatePartFormSelects() {
 }
 
 function populateSelects() {
-  const cats = [...new Set(state.parts.map(p => p.category))].sort();
+  const cats = [...new Set(state.parts.map(p => p.category))].sort((a, b) =>
+    formatCategoryLabel(a).localeCompare(formatCategoryLabel(b), undefined, { sensitivity: "base" })
+  );
   const catSel = document.getElementById("invCatFilter");
   const prevCat = pendingRestoredFilters.cat || catSel.value;
-  catSel.innerHTML = "<option value=''>All Categories</option>" + cats.map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join("");
+  catSel.innerHTML = "<option value=''>All Categories</option>" + cats.map(c => `<option value="${esc(c)}">${esc(formatCategoryLabel(c))}</option>`).join("");
   if (cats.includes(prevCat)) {
     catSel.value = prevCat;
     pendingRestoredFilters.cat = "";
@@ -1215,12 +1413,25 @@ function populateSelects() {
   populatePartFormSelects();
 
   const presetSel = document.getElementById("lblPreset");
+  const qpPresetSel = document.getElementById("qpPreset");
   if (!presetSel.options.length && state.presets.length) {
-    presetSel.innerHTML =
+    const presetHtml =
       state.presets.map(p => `<option value="${esc(p.id)}">${esc(p.name)} (${p.width_mm}x${p.height_mm}mm)</option>`).join("") +
       `<option value="custom">Custom Size (mm or in below)</option>`;
+    presetSel.innerHTML = presetHtml;
     presetSel.value = DEFAULT_PRESET;
+    if (qpPresetSel) {
+      qpPresetSel.innerHTML = state.presets
+        .map(p => `<option value="${esc(p.id)}">${esc(p.name)} (${p.width_mm}x${p.height_mm}mm)</option>`)
+        .join("");
+      qpPresetSel.value = state.presets.some(p => p.id === "m110_40x30") ? "m110_40x30" : DEFAULT_PRESET;
+    }
     restoreLabelPrefs();
+  } else if (qpPresetSel && !qpPresetSel.options.length && state.presets.length) {
+    qpPresetSel.innerHTML = state.presets
+      .map(p => `<option value="${esc(p.id)}">${esc(p.name)} (${p.width_mm}x${p.height_mm}mm)</option>`)
+      .join("");
+    qpPresetSel.value = state.presets.some(p => p.id === "m110_40x30") ? "m110_40x30" : DEFAULT_PRESET;
   }
 }
 
@@ -1327,11 +1538,11 @@ function renderInventoryTable() {
       ? `<div class="sup-cell" title="${esc(supTitle)}">${supName ? `<div class="sup-name">${esc(supName)}</div>` : ""}${supCode ? `<div class="sup-mpn mono">${esc(supCode)}</div>` : ""}</div>`
       : "<span style='color:var(--muted)'>—</span>";
     const thumbHtml = p.image_path
-      ? `<img class="part-thumb" src="/api/images/${encodeURIComponent(p.image_path)}" alt="${esc(p.name)}" onclick="event.stopPropagation(); openLightbox('/api/images/${encodeURIComponent(p.image_path)}', '${esc(p.sku + ' — ' + p.name)}')" />`
-      : "";
+      ? `<img class="part-thumb" src="/api/images/${encodeURIComponent(p.image_path)}" alt="${esc(p.name)}" onclick="event.stopPropagation(); openLightbox('/api/images/${encodeURIComponent(p.image_path)}', '${esc(p.sku + ' — ' + p.name)}', '${esc(p.sku)}', 'part')" />`
+      : `<div class="part-thumb part-thumb-empty">No Photo</div>`;
     const pkgHtml = p.package ? `<span class="pkg-tag">${esc(p.package)}</span>` : "";
     const pinoutBtn = p.pinout_image_path
-      ? `<button type="button" class="btn-sm pinout-pill-btn" onclick="openLightbox('/api/images/${encodeURIComponent(p.pinout_image_path)}', '${esc(p.sku + ' — Pinout / Wiring Diagram')}')" title="View pinout / wiring diagram">Pinout</button>`
+      ? `<button type="button" class="btn-sm pinout-pill-btn" onclick="openLightbox('/api/images/${encodeURIComponent(p.pinout_image_path)}', '${esc(p.sku + ' — Pinout / Wiring Diagram')}', '${esc(p.sku)}', 'pinout')" title="View pinout / wiring diagram">Pinout</button>`
       : "";
     const descHtml = p.description
       ? `<div class="desc-snippet" title="${esc(p.description)}">${esc(p.description)}</div>`
@@ -1343,13 +1554,18 @@ function renderInventoryTable() {
       dateBadge = `<span class="date-meta">Mod ${esc(p.updated_at.slice(0, 10))}</span>`;
     }
     const dateTooltip = `Added: ${(p.created_at || "-").slice(0, 19).replace("T", " ")} UTC | Modified: ${(p.updated_at || "-").slice(0, 19).replace("T", " ")} UTC`;
+    const catLabel = formatCategoryLabel(p.category);
     return `<tr>
-      <td class="mono part-click" title="${esc(dateTooltip)}" onclick="openPartDetail('${esc(p.sku)}')">
-        <b class="part-title">${esc(p.sku)}</b><br>
-        <span class="cat-tag" onclick="event.stopPropagation(); filterByCategory('${esc(p.category)}')" title="Filter by ${esc(p.category)}">${esc(p.category)}</span>${dateBadge}
+      <td class="item-col part-click" title="${esc(dateTooltip)}" onclick="openPartDetail('${esc(p.sku)}')">
+        <div class="item-media-stack">
+          ${thumbHtml}
+          <div class="item-sku mono part-title">${esc(p.sku)}</div>
+          <span class="cat-tag" onclick="event.stopPropagation(); filterByCategory('${esc(p.category)}')" title="Filter by ${esc(catLabel)}">${esc(catLabel)}</span>
+          ${dateBadge}
+        </div>
       </td>
       <td class="part-click" onclick="openPartDetail('${esc(p.sku)}')">
-        <div class="name-cell">${thumbHtml}<div><div class="part-title-row"><b class="part-title">${esc(p.name)}</b>${pkgHtml}</div>${p.spec ? `<small style="color:var(--muted)">${esc(p.spec)}</small>` : ""}${descHtml}</div></div>
+        <div class="name-cell"><div><div class="part-title-row"><b class="part-title">${esc(p.name)}</b>${pkgHtml}</div>${p.spec ? `<small style="color:var(--muted)">${esc(p.spec)}</small>` : ""}${descHtml}</div></div>
       </td>
       <td class="center">
         <div class="qty-cell">
@@ -1364,12 +1580,17 @@ function renderInventoryTable() {
       <td class="num"><div class="cost-cell"><div class="cost-unit">$${p.unit_cost.toFixed(2)}</div><div class="cost-ext">$${p.extended_value.toFixed(2)}</div></div></td>
       <td>${locBtn}</td>
       <td>${supCell}</td>
-      <td class="num">
-        <div class="row-actions">
-          ${pinoutBtn}
-          <button type="button" class="btn-sm" onclick="openLabelFor('part','${esc(p.sku)}')" title="Create / print thermal label">Label</button>
-          <button type="button" class="btn-sm" onclick="openPartModal('${esc(p.sku)}')">Edit</button>
-          <button type="button" class="btn-ghost-danger" onclick="deletePart('${esc(p.sku)}')" title="Delete ${esc(p.sku)}" aria-label="Delete ${esc(p.sku)}">×</button>
+      <td class="num actions-col">
+        <div class="row-actions-stack">
+          <div class="row-actions">
+            ${pinoutBtn}
+            <button type="button" class="btn-sm" onclick="openPartModal('${esc(p.sku)}')">Edit</button>
+            <button type="button" class="btn-ghost-danger" onclick="deletePart('${esc(p.sku)}')" title="Delete ${esc(p.sku)}" aria-label="Delete ${esc(p.sku)}">×</button>
+          </div>
+          <div class="row-actions row-actions-print">
+            <button type="button" class="btn-sm btn-print-act" onclick="openQuickPrint('part','${esc(p.sku)}','text')" title="Print part label to thermal label printer (e.g. Phomemo M110)">Print Label</button>
+            <button type="button" class="btn-sm btn-print-act" onclick="openQuickPrint('part','${esc(p.sku)}','barcode_only')" title="Print barcode sticker to thermal label printer (e.g. Phomemo M110)">Print Barcode</button>
+          </div>
         </div>
       </td>
     </tr>`;
@@ -1399,11 +1620,11 @@ function renderPartDetailContent(p, movements = []) {
   const mediaCards = [];
   if (p.image_path) {
     const src = "/api/images/" + encodeURIComponent(p.image_path);
-    mediaCards.push(`<div class="detail-media-card"><div class="k">Part Photo</div><img src="${esc(src)}" alt="${esc(p.name)}" onclick="openLightbox('${esc(src)}', '${esc(p.sku + " — " + p.name)}')" /></div>`);
+    mediaCards.push(`<div class="detail-media-card"><div class="k">Part Photo</div><img src="${esc(src)}" alt="${esc(p.name)}" onclick="openLightbox('${esc(src)}', '${esc(p.sku + " — " + p.name)}', '${esc(p.sku)}', 'part')" /></div>`);
   }
   if (p.pinout_image_path) {
     const src = "/api/images/" + encodeURIComponent(p.pinout_image_path);
-    mediaCards.push(`<div class="detail-media-card"><div class="k">Pinout / Wiring Diagram</div><img src="${esc(src)}" alt="Pinout" onclick="openLightbox('${esc(src)}', '${esc(p.sku + " — Pinout / Wiring Diagram")}')" /></div>`);
+    mediaCards.push(`<div class="detail-media-card"><div class="k">Pinout / Wiring Diagram</div><img src="${esc(src)}" alt="Pinout" onclick="openLightbox('${esc(src)}', '${esc(p.sku + " — Pinout / Wiring Diagram")}', '${esc(p.sku)}', 'pinout')" /></div>`);
   }
   const mediaHtml = mediaCards.length ? `<div class="detail-media">${mediaCards.join("")}</div>` : "";
   const locHtml = p.location_code
@@ -1431,10 +1652,10 @@ function renderPartDetailContent(p, movements = []) {
   document.getElementById("detailBody").innerHTML = `
     ${mediaHtml}
     <div class="detail-grid">
-      <div class="detail-kv"><div class="k">SKU / Category</div><div class="v mono">${esc(p.sku)} (${esc(p.category)})</div></div>
+      <div class="detail-kv"><div class="k">SKU / Category</div><div class="v mono">${esc(p.sku)} (${esc(formatCategoryLabel(p.category))})</div></div>
       <div class="detail-kv"><div class="k">Value / Spec</div><div class="v">${esc(p.spec || "-")}</div></div>
       <div class="detail-kv"><div class="k">Package</div><div class="v">${esc(p.package || "-")}</div></div>
-      <div class="detail-kv"><div class="k">Stock / Min</div><div class="v" ${p.low_stock ? "style='color:var(--bad)'" : ""}>${p.qty} / ${p.min_qty}</div></div>
+      <div class="detail-kv"><div class="k">Stock / Min</div><div class="v" ${p.low_stock ? "style='color:var(--warn)'" : ""}>${p.qty} / ${p.min_qty}</div></div>
       <div class="detail-kv"><div class="k">Unit Cost / Value</div><div class="v">$${Number(p.unit_cost).toFixed(2)} / $${Number(p.extended_value).toFixed(2)}</div></div>
       <div class="detail-kv"><div class="k">Location / Bin</div><div class="v">${locHtml}</div></div>
       <div class="detail-kv"><div class="k">Supplier / MPN</div><div class="v">${esc(supParts.join(" | ") || "-")}</div></div>
@@ -1448,7 +1669,8 @@ function renderPartDetailContent(p, movements = []) {
   document.getElementById("detailFooter").innerHTML = `
     <button type="button" onclick="adjustFromDetail('${esc(p.sku)}', -1)">-1 Stock</button>
     <button type="button" onclick="adjustFromDetail('${esc(p.sku)}', 1)">+1 Stock</button>
-    <button type="button" onclick="document.getElementById('partDetailDialog').close(); openLabelFor('part','${esc(p.sku)}')">Print Label</button>
+    <button type="button" onclick="document.getElementById('partDetailDialog').close(); openQuickPrint('part','${esc(p.sku)}','text')">Print Label</button>
+    <button type="button" onclick="document.getElementById('partDetailDialog').close(); openQuickPrint('part','${esc(p.sku)}','barcode_only')">Print Barcode</button>
     <button type="button" class="btn-primary" onclick="document.getElementById('partDetailDialog').close(); openPartModal('${esc(p.sku)}')">Edit Part</button>
     <button type="button" onclick="document.getElementById('partDetailDialog').close()">Close</button>
   `;
@@ -1525,12 +1747,54 @@ const imgModalState = {
   galleryImages: []
 };
 
-function openLightbox(src, title) {
-  if (!src) return;
+const lightboxState = { mode: "part", partSrc: "", partTitle: "", pinoutSrc: "", pinoutTitle: "" };
+
+function applyLightboxView() {
+  const isPinout = lightboxState.mode === "pinout";
+  const src = isPinout ? lightboxState.pinoutSrc : lightboxState.partSrc;
+  const title = isPinout ? lightboxState.pinoutTitle : lightboxState.partTitle;
   document.getElementById("lightboxTitle").textContent = title || "Image Preview";
   document.getElementById("lightboxImg").src = src;
   document.getElementById("lightboxNewTab").href = src;
   document.getElementById("lightboxMeta").textContent = "";
+  const btn = document.getElementById("lightboxSwitchBtn");
+  if (btn) {
+    btn.classList.remove("hidden");
+    btn.textContent = isPinout ? "Part View" : "Pinout View";
+    btn.classList.toggle("pinout-pill-btn", !isPinout);
+  }
+}
+
+function toggleLightboxView() {
+  if (!lightboxState.partSrc || !lightboxState.pinoutSrc) return;
+  lightboxState.mode = lightboxState.mode === "pinout" ? "part" : "pinout";
+  applyLightboxView();
+}
+
+function openLightbox(src, title, sku = "", mode = "part") {
+  if (!src) return;
+  lightboxState.mode = "part";
+  lightboxState.partSrc = "";
+  lightboxState.partTitle = "";
+  lightboxState.pinoutSrc = "";
+  lightboxState.pinoutTitle = "";
+
+  const part = sku ? state.parts.find(x => x.sku === sku) : null;
+  if (part && part.image_path && part.pinout_image_path) {
+    lightboxState.partSrc = "/api/images/" + encodeURIComponent(part.image_path);
+    lightboxState.partTitle = `${part.sku} — ${part.name}`;
+    lightboxState.pinoutSrc = "/api/images/" + encodeURIComponent(part.pinout_image_path);
+    lightboxState.pinoutTitle = `${part.sku} — Pinout / Wiring Diagram`;
+    lightboxState.mode = mode === "pinout" ? "pinout" : "part";
+    applyLightboxView();
+  } else {
+    document.getElementById("lightboxTitle").textContent = title || "Image Preview";
+    document.getElementById("lightboxImg").src = src;
+    document.getElementById("lightboxNewTab").href = src;
+    document.getElementById("lightboxMeta").textContent = "";
+    const btn = document.getElementById("lightboxSwitchBtn");
+    if (btn) btn.classList.add("hidden");
+  }
   document.getElementById("imgLightbox").showModal();
 }
 
@@ -1760,7 +2024,7 @@ function onDirectQtyOrCostChanged() {
 }
 
 function setPartCategoryValue(val) {
-  const clean = normalizeCategorySlug(val) || "microcontrollers";
+  const clean = normalizeCategorySlug(val) || "mcu";
   if (!getAllCategories().includes(clean)) {
     customModalOptions.categories.add(clean);
   }
@@ -1898,7 +2162,7 @@ function cancelInlineAdd(kind) {
   if (kind === "cat") {
     document.getElementById("pfCatNewRow").classList.add("hidden");
     document.getElementById("pfCatNewInput").classList.remove("field-invalid");
-    document.getElementById("pfCat").value = partModalState.prevCat || "microcontrollers";
+    document.getElementById("pfCat").value = partModalState.prevCat || "mcu";
     document.getElementById("pfCat").focus();
   } else if (kind === "loc") {
     document.getElementById("pfLocNewRow").classList.add("hidden");
@@ -1915,14 +2179,7 @@ function cancelInlineAdd(kind) {
 
 function computeLocalNextSku(category) {
   const cat = normalizeCategorySlug(category);
-  const map = {
-    microcontrollers: "MCU",
-    passives: "PAS",
-    connectors: "CON",
-    "sensors-modules": "SEN",
-    hardware: "HDW"
-  };
-  let prefix = map[cat];
+  let prefix = CATEGORY_PREFIXES[cat];
   if (!prefix) {
     const alnum = cat.replace(/[^a-z0-9]/gi, "").slice(0, 3).toUpperCase();
     prefix = alnum || "PRT";
@@ -1943,7 +2200,7 @@ async function refreshSuggestedSku(force = false) {
   if (partModalState.isEdit) return;
   const catSel = document.getElementById("pfCat");
   const skuEl = document.getElementById("pfSku");
-  const cat = catSel.value === "__new__" ? (partModalState.prevCat || "microcontrollers") : (catSel.value || "microcontrollers");
+  const cat = catSel.value === "__new__" ? (partModalState.prevCat || "mcu") : (catSel.value || "mcu");
   if (!force && !partModalState.skuAuto && skuEl.value.trim()) return;
 
   partModalState.skuAuto = true;
@@ -2206,7 +2463,7 @@ function openPartModal(sku, presetCat) {
   document.getElementById("pfSaveAnotherBtn").classList.toggle("hidden", !!p);
 
   populatePartFormSelects();
-  const initialCat = p ? p.category : (presetCat || document.getElementById("invCatFilter").value || "microcontrollers");
+  const initialCat = p ? p.category : (presetCat || document.getElementById("invCatFilter").value || "mcu");
   setPartCategoryValue(initialCat);
   setPartLocationValue(p ? (p.location_code || "") : "");
   setPartSupplierValue(p ? (p.primary_supplier_name || "") : "");
@@ -2587,13 +2844,15 @@ function renderCategoryAuditRows() {
     tbody.innerHTML = rows.map(item => {
       const checked = catAuditState.selected.has(item.sku);
       const chosen = catAuditState.selected.get(item.sku) || item.suggested_category || item.current_category;
-      const cats = [...new Set([...allCats, item.current_category, item.suggested_category].filter(Boolean))].sort();
-      const opts = cats.map(c => `<option value="${esc(c)}"${c === chosen ? " selected" : ""}>${esc(c)}</option>`).join("");
+      const cats = [...new Set([...allCats, item.current_category, item.suggested_category].filter(Boolean))].sort((a, b) =>
+        formatCategoryLabel(a).localeCompare(formatCategoryLabel(b), undefined, { sensitivity: "base" })
+      );
+      const opts = cats.map(c => `<option value="${esc(c)}"${c === chosen ? " selected" : ""}>${esc(formatCategoryLabel(c))}</option>`).join("");
       return `<tr class="${item.mismatch ? "audit-mismatch" : ""}">
         <td><input type="checkbox" class="audit-chk" data-sku="${esc(item.sku)}" ${checked ? "checked" : ""} onchange="onCatAuditRowCheck('${esc(item.sku)}', this.checked)" /></td>
         <td class="mono"><b>${esc(item.sku)}</b></td>
         <td><b>${esc(item.name)}</b>${item.spec ? `<br><small style="color:var(--muted)">${esc(item.spec)}</small>` : ""}</td>
-        <td><span class="badge">${esc(item.current_category)}</span></td>
+        <td><span class="badge">${esc(formatCategoryLabel(item.current_category))}</span></td>
         <td><select class="audit-cat-sel" onchange="onCatAuditRowSelect('${esc(item.sku)}', this.value)">${opts}</select></td>
         <td style="font-size:.8rem;color:var(--muted)">${esc(item.reason)}</td>
       </tr>`;
@@ -2762,7 +3021,7 @@ function renderSuppliersAndCosts() {
     ].map(([k, val]) => `<div class="kpi"><div class="label">${k}</div><div class="val">${val}</div></div>`).join("");
 
     document.getElementById("valCatBody").innerHTML = v.by_category.map(c =>
-      `<tr class="clickable-row" onclick="filterByCategory('${esc(c.category)}')" title="View ${esc(c.category)} in Inventory"><td>${esc(c.category)}</td><td class="num">${c.sku_count}</td><td class="num">${c.total_units}</td><td class="num">$${c.total_value.toFixed(2)}</td><td class="num">${c.low_stock_count}</td></tr>`
+      `<tr class="clickable-row" onclick="filterByCategory('${esc(c.category)}')" title="View ${esc(formatCategoryLabel(c.category))} in Inventory"><td>${esc(formatCategoryLabel(c.category))}</td><td class="num">${c.sku_count}</td><td class="num">${c.total_units}</td><td class="num">$${c.total_value.toFixed(2)}</td><td class="num">${c.low_stock_count}</td></tr>`
     ).join("");
     document.getElementById("valLocBody").innerHTML = v.by_location.map(l =>
       `<tr class="clickable-row" onclick="filterByLocation('${esc(l.location_code === 'unassigned' ? '' : l.location_code)}')" title="View ${esc(l.location_code)} in Inventory"><td class="mono">${esc(l.location_code)}</td><td class="num">${l.sku_count}</td><td class="num">${l.total_units}</td><td class="num">$${l.total_value.toFixed(2)}</td></tr>`
@@ -2961,16 +3220,234 @@ function populateLabelTargets() {
   if (prev && [...sel.options].some(o => o.value === prev)) sel.value = prev;
 }
 
-function openLabelFor(kind, id) {
+function openLabelFor(kind, id, style) {
   switchTab("labels");
   document.getElementById("lblKind").value = kind;
   populateLabelTargets();
   document.getElementById("lblTarget").value = id;
+  if (style) {
+    const bSel = document.getElementById("lblBarcode");
+    if ([...bSel.options].some(o => o.value === style)) bSel.value = style;
+  }
   if (kind === "bin") {
     document.getElementById("lblPreset").value = "ql62x42";
     syncLabelSizeInputsFromPreset();
   }
   updateLabelPreview();
+}
+
+const quickPrintState = { kind: "part", id: "", style: "text" };
+
+function getQuickPrintDimsMm() {
+  const presetId = document.getElementById("qpPreset").value;
+  const info = state.presets.find(p => p.id === presetId);
+  if (info) {
+    return { wMm: info.width_mm, hMm: info.height_mm };
+  }
+  return { wMm: 40, hMm: 30 };
+}
+
+function updateQuickPrintModeUI() {
+  const isBarcode = quickPrintState.style !== "text";
+  document.getElementById("qpTitle").textContent =
+    `${isBarcode ? "Print Barcode" : "Print Label"} — ${quickPrintState.id}`;
+  document.querySelectorAll(".qp-mode-btn").forEach(btn => {
+    btn.classList.toggle("active", btn.dataset.qpStyle === quickPrintState.style);
+  });
+  const { wMm, hMm } = getQuickPrintDimsMm();
+  document.getElementById("qpDimSummary").textContent =
+    `${wMm.toFixed(1)} x ${hMm.toFixed(1)} mm (${(wMm / 25.4).toFixed(2)}" x ${(hMm / 25.4).toFixed(2)}")`;
+}
+
+function quickPrintUrl(ext, extra = "") {
+  if (!quickPrintState.id) return null;
+  const preset = document.getElementById("qpPreset").value || DEFAULT_PRESET;
+  return `/api/labels/${quickPrintState.kind}/${encodeURIComponent(quickPrintState.id)}.${ext}?barcode=${encodeURIComponent(quickPrintState.style)}&preset=${encodeURIComponent(preset)}${extra}`;
+}
+
+async function updateQuickPrintPreview() {
+  updateQuickPrintModeUI();
+  const stage = document.getElementById("qpPreviewStage");
+  const url = quickPrintUrl("svg");
+  if (!url) {
+    stage.textContent = "Select a part first.";
+    return;
+  }
+  stage.textContent = "Loading preview...";
+  try {
+    const res = await fetch(url);
+    stage.innerHTML = await res.text();
+  } catch (err) {
+    stage.textContent = "Error: " + err.message;
+  }
+}
+
+function setQuickPrintStyle(style) {
+  quickPrintState.style = style || "text";
+  updateQuickPrintPreview();
+}
+
+function onQuickPrintPresetChanged() {
+  syncQuickPrintToLabelPrefs();
+  updateQuickPrintPreview();
+}
+
+function syncQuickPrintToLabelPrefs() {
+  const preset = document.getElementById("qpPreset").value;
+  const dev = document.getElementById("qpDevice").value;
+  const density = document.getElementById("qpDensity").value;
+  const media = document.getElementById("qpMedia").value;
+  const lblPreset = document.getElementById("lblPreset");
+  if (lblPreset && [...lblPreset.options].some(o => o.value === preset)) {
+    lblPreset.value = preset;
+    syncLabelSizeInputsFromPreset();
+  }
+  const lblDev = document.getElementById("phomemoDevice");
+  if (lblDev && dev) lblDev.value = dev;
+  const lblDensity = document.getElementById("phomemoDensity");
+  if (lblDensity && density) lblDensity.value = density;
+  const lblMedia = document.getElementById("phomemoMedia");
+  if (lblMedia && media) lblMedia.value = media;
+  saveLabelPrefs();
+}
+
+async function scanQuickPrintDevices(silent = false) {
+  const st = document.getElementById("qpStatus");
+  try {
+    const data = await api("/api/printers/phomemo/devices");
+    const dl = document.getElementById("phomemoDevList");
+    const devs = data.devices || [];
+    dl.innerHTML = devs.map(d => `<option value="${esc(d.path)}">${esc(d.transport)}${d.writable ? "" : " (check permissions)"}</option>`).join("");
+    const inp = document.getElementById("qpDevice");
+    if (devs.length && (!inp.value.trim() || inp.value === "/dev/usb/lp0")) {
+      const firstWritable = devs.find(d => d.writable) || devs[0];
+      if (firstWritable) inp.value = firstWritable.path;
+    }
+    if (!silent) {
+      st.textContent = devs.length
+        ? `Found ${devs.length} device(s): ${devs.map(d => d.path).join(", ")}`
+        : "No /dev/usb/lp* or /dev/rfcomm* device found. You can also use System Print.";
+      st.style.color = devs.length ? "var(--ok)" : "var(--warn)";
+    }
+  } catch (err) {
+    if (!silent) {
+      st.textContent = "Scan failed: " + err.message;
+      st.style.color = "var(--bad)";
+    }
+  }
+}
+
+function openQuickPrint(kind, id, style = "text") {
+  quickPrintState.kind = kind || "part";
+  quickPrintState.id = id;
+  quickPrintState.style = style || "text";
+
+  const presetSel = document.getElementById("qpPreset");
+  if (!presetSel.options.length && state.presets.length) {
+    presetSel.innerHTML = state.presets
+      .map(p => `<option value="${esc(p.id)}">${esc(p.name)} (${p.width_mm}x${p.height_mm}mm)</option>`)
+      .join("");
+  }
+
+  let saved = null;
+  try {
+    const raw = localStorage.getItem(LABEL_PREFS_KEY);
+    if (raw) saved = JSON.parse(raw);
+  } catch (_) {}
+
+  if (saved && saved.preset && [...presetSel.options].some(o => o.value === saved.preset)) {
+    presetSel.value = saved.preset;
+  } else if ([...presetSel.options].some(o => o.value === "m110_40x30")) {
+    presetSel.value = "m110_40x30";
+  } else {
+    presetSel.value = DEFAULT_PRESET;
+  }
+
+  document.getElementById("qpDevice").value =
+    (saved && saved.phomemoDev) || document.getElementById("phomemoDevice").value || "/dev/usb/lp0";
+  document.getElementById("qpDensity").value =
+    (saved && saved.phomemoDensity) || document.getElementById("phomemoDensity").value || "10";
+  document.getElementById("qpMedia").value =
+    (saved && saved.phomemoMedia) || document.getElementById("phomemoMedia").value || "gap";
+  document.getElementById("qpCopies").value = "1";
+
+  const st = document.getElementById("qpStatus");
+  st.textContent = "";
+  st.style.color = "var(--muted)";
+
+  document.getElementById("quickPrintDialog").showModal();
+  updateQuickPrintPreview();
+
+  const curDev = document.getElementById("qpDevice").value.trim();
+  if (!curDev || curDev === "/dev/usb/lp0") {
+    scanQuickPrintDevices(true);
+  }
+}
+
+function quickPrintSystem() {
+  const url = quickPrintUrl("html", "&print=1");
+  if (url) window.open(url, "_blank");
+}
+
+async function quickPrintToPhomemo() {
+  const st = document.getElementById("qpStatus");
+  const devicePath = document.getElementById("qpDevice").value.trim();
+  if (!quickPrintState.id) {
+    showToast("No item selected.", true);
+    return;
+  }
+  if (!devicePath) {
+    st.textContent = "Enter a printer device path (/dev/usb/lp0, /dev/rfcomm0, /dev/cu.Phomemo*, or COM3).";
+    st.style.color = "var(--warn)";
+    return;
+  }
+  st.textContent = "Rasterizing & sending to Phomemo...";
+  st.style.color = "var(--muted)";
+
+  const { wMm, hMm } = getQuickPrintDimsMm();
+  let imageBase64 = "";
+  const svgEl = document.querySelector("#qpPreviewStage svg");
+  if (svgEl && wMm > 0 && hMm > 0) {
+    try {
+      imageBase64 = await rasterizeSvgToPngBase64(svgEl.outerHTML, wMm, hMm);
+    } catch (_) {
+      imageBase64 = "";
+    }
+  }
+
+  const preset = document.getElementById("qpPreset").value || DEFAULT_PRESET;
+  const payload = {
+    device_path: devicePath,
+    kind: quickPrintState.kind,
+    id: quickPrintState.id,
+    preset,
+    barcode: quickPrintState.style,
+    density: parseInt(document.getElementById("qpDensity").value || "10", 10),
+    media_type: document.getElementById("qpMedia").value || "gap",
+    copies: parseInt(document.getElementById("qpCopies").value || "1", 10),
+    image_base64: imageBase64
+  };
+  try {
+    const res = await api("/api/printers/phomemo/print", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload)
+    });
+    st.textContent = `Printed ${res.copies}x (${res.width_dots}x${res.height_dots} dots, ${res.bytes_sent} bytes) -> ${res.device_path}`;
+    st.style.color = "var(--ok)";
+    showToast(`Printed ${quickPrintState.id} to Phomemo`);
+    syncQuickPrintToLabelPrefs();
+  } catch (err) {
+    st.textContent = err.message;
+    st.style.color = "var(--bad)";
+    showToast(err.message, true);
+  }
+}
+
+function openQuickPrintInStudio() {
+  syncQuickPrintToLabelPrefs();
+  document.getElementById("quickPrintDialog").close();
+  openLabelFor(quickPrintState.kind, quickPrintState.id, quickPrintState.style);
 }
 
 const LABEL_PREFS_KEY = "benchbear_label_prefs_v1";
@@ -3552,6 +4029,40 @@ async function openUpdateCheck(force = true) {
     body.innerHTML = `<p style="color:var(--bad)">Failed to check updates: ${esc(err.message)}</p>`;
   }
 }
+
+const HUB_THEME_KEY = "benchbear_theme";
+function applyHubTheme(theme) {
+  const normalized = theme === "light" ? "light" : "dark";
+  document.documentElement.dataset.bbTheme = normalized;
+  const btn = document.getElementById("themeToggleBtn");
+  if (btn) btn.textContent = normalized === "light" ? "Dark" : "Light";
+}
+function toggleHubTheme() {
+  const next = document.documentElement.dataset.bbTheme === "light" ? "dark" : "light";
+  try { localStorage.setItem(HUB_THEME_KEY, next); } catch (_) {}
+  applyHubTheme(next);
+}
+(function initHubTheme() {
+  let theme = "dark";
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const qt = params.get("theme");
+    if (qt === "light" || qt === "dark") {
+      theme = qt;
+      localStorage.setItem(HUB_THEME_KEY, theme);
+    } else if (localStorage.getItem(HUB_THEME_KEY) === "light") {
+      theme = "light";
+    }
+  } catch (_) {}
+  applyHubTheme(theme);
+  window.addEventListener("message", (ev) => {
+    if (ev.data && ev.data.type === "benchbear-theme") {
+      const t = ev.data.theme === "light" ? "light" : "dark";
+      try { localStorage.setItem(HUB_THEME_KEY, t); } catch (_) {}
+      applyHubTheme(t);
+    }
+  });
+})();
 
 restoreUiState();
 refreshAll();

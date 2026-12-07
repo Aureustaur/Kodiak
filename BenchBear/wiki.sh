@@ -15,7 +15,6 @@ from wiki_config import load_wiki_config, ensure_workspace_ready
 cfg = load_wiki_config()
 ws = str(ensure_workspace_ready())
 for k, v in (
-    ("PROJECTS_DIR", cfg["projects_dir"]),
     ("HOST_NAME", cfg["site_domain"]),
     ("PORT_WEB", cfg["port_web"]),
     ("PORT_API", cfg["port_api"]),
@@ -27,7 +26,6 @@ for k, v in (
 ' "$WIKI_DIR" 2>/dev/null || true)"
 fi
 
-export PROJECTS_DIR="${PROJECTS_DIR:-$HOME/Projects}"
 HOST_NAME="${HOST_NAME:-benchbear.localhost}"
 PORT_WEB="${PORT_WEB:-8000}"
 PORT_API="${PORT_API:-8765}"
@@ -36,6 +34,7 @@ DATA_DIR="${DATA_DIR:-$WIKI_DIR/data}"
 WORKSPACE_DIR="${WORKSPACE_DIR:-$WIKI_DIR}"
 
 LOCAL_VENV="$HOME/.local/share/benchbear/venv"
+LEGACY_VENV="$HOME/.local/share/projects-parts-wiki/venv"
 KODIAK_VENV="$HOME/.local/share/kodiak/benchbear-venv"
 RUST_BIN="${RUST_BIN:-$WIKI_DIR/target/release/benchbear}"
 if [[ ! -x "$RUST_BIN" ]]; then
@@ -57,6 +56,10 @@ export NO_MKDOCS_2_WARNING=1
 find_mkdocs() {
     if [[ -x "$LOCAL_VENV/bin/mkdocs" ]]; then
         echo "$LOCAL_VENV/bin/mkdocs"
+        return 0
+    fi
+    if [[ -x "$LEGACY_VENV/bin/mkdocs" ]]; then
+        echo "$LEGACY_VENV/bin/mkdocs"
         return 0
     fi
     if [[ -x "$KODIAK_VENV/bin/mkdocs" ]]; then
@@ -183,7 +186,7 @@ stop_processes() {
     fi
     pkill -f "sync_api.py" 2>/dev/null || true
     pkill -f "mkdocs serve" 2>/dev/null || true
-    pkill -f "benchbear.*serve" 2>/dev/null || true
+    pkill -f "(benchbear|parts-wiki).*serve" 2>/dev/null || true
     sleep 0.5
 }
 

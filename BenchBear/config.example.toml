@@ -1,13 +1,18 @@
 # BenchBear Configuration Template
 # Copy to ~/.config/benchbear/wiki.toml or ./wiki.toml
+# (Also compatible with ~/.config/kodiak/wiki.toml when embedded in Kodiak)
 
 site_name = "BenchBear"
 
-# Directory where your local project repositories and hardware builds are stored.
+# Directories where your local project repositories and hardware builds are stored.
+# Configure one or multiple folders (also configurable live in BenchBear -> Settings):
+projects_dirs = ["~/Projects"]
+# projects_dirs = ["~/Projects", "~/Nextcloud/Projects", "/mnt/workbench/Hardware"]
 projects_dir = "~/Projects"
 
-# Writable user data directory for the SQLite inventory DB, snapshot JSON, and audit log.
-data_dir = "~/.local/share/kodiak/benchbear-data"
+# Portable data directory for SQLite inventory DB, snapshot JSON, and audit logs.
+# Keeping this inside your synced wiki folder lets Nextcloud/Syncthing/Drive sync everything together.
+data_dir = "./data"
 
 # Domain name for browser access (default: "benchbear.localhost")
 site_domain = "benchbear.localhost"

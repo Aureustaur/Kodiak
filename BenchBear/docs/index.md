@@ -4,7 +4,7 @@ hide:
   - toc
 ---
 
-# Projects & Hardware Archive
+# Projects &amp; Hardware Archive
 
 <p class="hero-subtitle">Interactive index of hardware builds, synthesizers, microcontrollers, cyberdecks, mechanical restorations, and software tools.</p>
 
@@ -61,7 +61,9 @@ hide:
         <span class="sync-label">Sync</span>
       </button>
 
-      <a href="inventory-hub/" class="explorer-btn explorer-btn--ghost" title="Open Inventory, Locations, Suppliers, Costs &amp; Barcode Labels">Parts &amp; Barcodes</a>
+      <a href="inventory-hub/" class="explorer-btn explorer-btn--ghost" title="Open Inventory, Locations, Suppliers, Costs &amp; Barcode Labels">
+        Parts &amp; Barcodes
+      </a>
 
       <button type="button" id="random-peek-btn" class="explorer-btn explorer-btn--accent" title="Preview a random project via AJAX">
         Surprise Me
@@ -88,6 +90,9 @@ hide:
       <h2 id="modal-project-title" class="wiki-modal__title" tabindex="-1">Project Preview</h2>
     </div>
     <div class="wiki-modal__actions">
+      <a id="modal-export-pdf" href="#" class="explorer-btn explorer-btn--ghost" download title="Download this project summary as a PDF">
+        Export PDF
+      </a>
       <button type="button" id="modal-tune-btn" class="explorer-btn explorer-btn--ghost" aria-expanded="false" title="Fix or tune this project's description, title, or category">
         Tune / Edit
       </button>

@@ -25,12 +25,20 @@ use crate::db::Database;
 use crate::models::Snapshot;
 
 #[derive(Parser)]
-#[command(name = "benchbear", version, about = "BenchBear - Projects Wiki, Inventory, Locations, Suppliers & Barcode Engine")]
+#[command(
+    name = "benchbear",
+    version,
+    about = "BenchBear - Projects Wiki, Inventory, Locations, Suppliers & Barcode Engine"
+)]
 struct Cli {
     #[arg(long, global = true, help = "Path to wiki root directory")]
     wiki_root: Option<PathBuf>,
 
-    #[arg(long, global = true, help = "Path to portable data directory (SQLite DB & snapshots)")]
+    #[arg(
+        long,
+        global = true,
+        help = "Path to portable data directory (SQLite DB & snapshots)"
+    )]
     data_dir: Option<PathBuf>,
 
     #[command(subcommand)]
@@ -54,9 +62,7 @@ enum Commands {
         format: String,
     },
     /// Import/restore from a portable snapshot JSON file
-    ImportSnapshot {
-        path: PathBuf,
-    },
+    ImportSnapshot { path: PathBuf },
     /// Import existing inventory/*.md and projects/*.md tables into SQLite
     MigrateMd,
     /// Generate a thermal SVG or vector PDF barcode label
@@ -75,13 +81,9 @@ enum Commands {
         out: PathBuf,
     },
     /// Decode 1D/2D barcodes from an image file and resolve part/bin
-    Scan {
-        image_path: PathBuf,
-    },
+    Scan { image_path: PathBuf },
     /// Fetch and extract part metadata from a product URL
-    FetchUrl {
-        url: String,
-    },
+    FetchUrl { url: String },
     /// Check GitHub for newer BenchBear releases
     CheckUpdate {
         #[arg(long)]
@@ -94,7 +96,8 @@ fn open_and_sync_db(cfg: &AppConfig) -> Result<Database> {
     let db = Database::open(&cfg.db_path, Some(&audit_path))?;
     let (parts, _, _, _) = db.counts()?;
     if parts == 0 {
-        let (imp_parts, imp_boms) = db.migrate_from_markdown(&cfg.inventory_dir, &cfg.projects_dir)?;
+        let (imp_parts, imp_boms) =
+            db.migrate_from_markdown(&cfg.inventory_dir, &cfg.projects_dir)?;
         if imp_parts > 0 || imp_boms > 0 {
             eprintln!(
                 ":: [BenchBear] Imported {} parts and {} BOMs from Markdown into {}",
@@ -103,6 +106,13 @@ fn open_and_sync_db(cfg: &AppConfig) -> Result<Database> {
                 cfg.db_path.display()
             );
         }
+    }
+    let rescanned = db.run_category_taxonomy_rescan_if_needed()?;
+    if rescanned > 0 {
+        eprintln!(
+            ":: [BenchBear] Auto-rescanned and updated categories for {} part(s) to the new taxonomy.",
+            rescanned
+        );
     }
     Ok(db)
 }
@@ -155,7 +165,10 @@ async fn main() -> Result<()> {
             let db = Database::open(&cfg.db_path, Some(&audit_path))?;
             let (p, b) = db.migrate_from_markdown(&cfg.inventory_dir, &cfg.projects_dir)?;
             export::sync_all(&db, &cfg)?;
-            println!(":: [BenchBear] Migrated {} parts and {} BOMs from Markdown.", p, b);
+            println!(
+                ":: [BenchBear] Migrated {} parts and {} BOMs from Markdown.",
+                p, b
+            );
         }
         Commands::Label {
             kind,
@@ -168,7 +181,8 @@ async fn main() -> Result<()> {
             let db = open_and_sync_db(&cfg)?;
             let style = BarcodeStyle::from_str(&barcode);
             let pset = LabelPreset::from_str(&preset);
-            let spec = if kind.eq_ignore_ascii_case("bin") || kind.eq_ignore_ascii_case("location") {
+            let spec = if kind.eq_ignore_ascii_case("bin") || kind.eq_ignore_ascii_case("location")
+            {
                 let loc = db
                     .get_location(&id)?
                     .ok_or_else(|| anyhow!("Location not found: {}", id))?;
@@ -227,7 +241,10 @@ async fn main() -> Result<()> {
                         res.latest_tag, res.current_version
                     );
                     println!(":: [BenchBear] Release URL: {}", res.release_url);
-                    println!(":: [BenchBear] Run `{}` to pull, rebuild, and restart.", res.update_command);
+                    println!(
+                        ":: [BenchBear] Run `{}` to pull, rebuild, and restart.",
+                        res.update_command
+                    );
                 } else {
                     let latest_lbl = if res.latest_tag.is_empty() {
                         format!("v{}", res.current_version)
@@ -330,7 +347,9 @@ mod tests {
         let r2 = db.resolve_barcode("BIN:BIN-A1").unwrap();
         assert_eq!(r2.match_kind, "location");
         let r3 = db
-            .resolve_barcode("[)>\x1e06\x1dP1965-ESP32S3-ND\x1d1PESP32-S3-WROOM-1-N8R8\x1dQ10\x1e\x04")
+            .resolve_barcode(
+                "[)>\x1e06\x1dP1965-ESP32S3-ND\x1d1PESP32-S3-WROOM-1-N8R8\x1dQ10\x1e\x04",
+            )
             .unwrap();
         assert_eq!(r3.match_kind, "part");
         assert_eq!(r3.parsed_qty, Some(10));

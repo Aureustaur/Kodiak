@@ -148,7 +148,13 @@ impl LabelPreset {
                 let h = (*h10 as f64) / 10.0;
                 (
                     format!("custom:{:.1}x{:.1}", w, h),
-                    format!("Custom {:.1}mm x {:.1}mm ({:.2}\" x {:.2}\")", w, h, w / 25.4, h / 25.4),
+                    format!(
+                        "Custom {:.1}mm x {:.1}mm ({:.2}\" x {:.2}\")",
+                        w,
+                        h,
+                        w / 25.4,
+                        h / 25.4
+                    ),
                     w,
                     h,
                     "Custom thermal label size".into(),
@@ -187,6 +193,8 @@ pub enum BarcodeStyle {
     Code128,
     Qr,
     Combo,
+    TextOnly,
+    BarcodeOnly,
 }
 
 impl BarcodeStyle {
@@ -194,6 +202,8 @@ impl BarcodeStyle {
         match s.trim().to_ascii_lowercase().as_str() {
             "code128" | "1d" => Self::Code128,
             "qr" | "2d" => Self::Qr,
+            "text" | "label" | "none" => Self::TextOnly,
+            "barcode_only" | "barcode" => Self::BarcodeOnly,
             _ => Self::Combo,
         }
     }
@@ -375,10 +385,130 @@ pub fn build_part_label(
             let bar_y = body_top + 13.0;
             let bar_h = (h - bar_y - margin - 8.0).max(16.0);
             push_c128_rects(&mut rects, &c128, margin, bar_y, w - margin * 2.0, bar_h);
+            let sku_x = ((w - (c128_payload.len() as f64) * 3.9) / 2.0).max(margin);
             texts.push(TextRun {
-                x: w / 2.0,
+                x: sku_x,
                 y: h - margin - 1.0,
                 size: 6.5,
+                bold: false,
+                mono: true,
+                text: c128_payload,
+                right_align: false,
+            });
+        }
+        BarcodeStyle::TextOnly => {
+            let usable_w = w - margin * 2.0;
+            let compact = h < 68.0;
+            let name_size = if compact { 7.5 } else { 8.5 };
+            let name_chars = ((usable_w / (name_size * 0.54)) as usize).max(12);
+            let mut y = if compact {
+                margin + 18.5
+            } else {
+                margin + 19.5
+            };
+            for line in wrap_ascii(&part.name, name_chars, 2) {
+                texts.push(TextRun {
+                    x: margin,
+                    y,
+                    size: name_size,
+                    bold: true,
+                    mono: false,
+                    text: line,
+                    right_align: false,
+                });
+                y += name_size + 1.8;
+            }
+
+            let spec_text = match (part.spec.trim().is_empty(), part.package.trim().is_empty()) {
+                (false, false) => format!("{} ({})", part.spec.trim(), part.package.trim()),
+                (false, true) => part.spec.trim().to_string(),
+                (true, false) => part.package.trim().to_string(),
+                (true, true) => String::new(),
+            };
+            let spec_size = if compact { 6.2 } else { 6.8 };
+            let spec_max_lines = if compact { 1 } else { 2 };
+            let spec_chars = ((usable_w / (spec_size * 0.54)) as usize).max(14);
+            let spec_limit_y = h - margin - if compact { 8.0 } else { 11.0 };
+            if !spec_text.is_empty() {
+                for line in wrap_ascii(&spec_text, spec_chars, spec_max_lines) {
+                    if y > spec_limit_y {
+                        break;
+                    }
+                    texts.push(TextRun {
+                        x: margin,
+                        y,
+                        size: spec_size,
+                        bold: false,
+                        mono: false,
+                        text: line,
+                        right_align: false,
+                    });
+                    y += spec_size + 1.6;
+                }
+            }
+
+            let footer_y = h - margin - 1.0;
+            let last_body_y = y - 1.6;
+            if footer_y - last_body_y >= 7.5 {
+                if !part.category.trim().is_empty() {
+                    let cat_label = crate::db::category_display_name(&part.category);
+                    texts.push(TextRun {
+                        x: margin,
+                        y: footer_y,
+                        size: 6.0,
+                        bold: false,
+                        mono: true,
+                        text: truncate_ascii(&cat_label, 20),
+                        right_align: false,
+                    });
+                }
+                if !sup_line.is_empty() && w >= 100.0 {
+                    let sup_chars = ((usable_w / 3.8) as usize).saturating_sub(14).max(10);
+                    texts.push(TextRun {
+                        x: w - margin,
+                        y: footer_y,
+                        size: 6.0,
+                        bold: false,
+                        mono: true,
+                        text: truncate_ascii(&sup_line, sup_chars),
+                        right_align: true,
+                    });
+                }
+            }
+        }
+        BarcodeStyle::BarcodeOnly => {
+            let bar_margin = (margin + 2.0).min(w * 0.08);
+            let bar_y = if h >= 68.0 {
+                let title_chars = ((w - margin * 2.0) / 4.0) as usize;
+                texts.push(TextRun {
+                    x: margin,
+                    y: margin + 19.0,
+                    size: 7.0,
+                    bold: true,
+                    mono: false,
+                    text: truncate_ascii(&part.name, title_chars.max(14)),
+                    right_align: false,
+                });
+                margin + 22.0
+            } else {
+                margin + 14.0
+            };
+
+            let c128 = encode_code128b(&c128_payload)?;
+            let bar_h = (h - bar_y - margin - 8.5).max(16.0);
+            push_c128_rects(
+                &mut rects,
+                &c128,
+                bar_margin,
+                bar_y,
+                w - bar_margin * 2.0,
+                bar_h,
+            );
+            let sku_x = ((w - (c128_payload.len() as f64) * 3.8) / 2.0).max(margin);
+            texts.push(TextRun {
+                x: sku_x,
+                y: h - margin - 1.0,
+                size: if h < 68.0 { 6.0 } else { 6.5 },
                 bold: false,
                 mono: true,
                 text: c128_payload,
@@ -577,7 +707,11 @@ pub fn build_bin_label(
                     size: 6.0,
                     bold: true,
                     mono: false,
-                    text: format!("+{} more parts (${:.2})", parts_in_bin.len() - max_lines.max(1), loc.total_value),
+                    text: format!(
+                        "+{} more parts (${:.2})",
+                        parts_in_bin.len() - max_lines.max(1),
+                        loc.total_value
+                    ),
                     right_align: false,
                 });
             }
@@ -632,6 +766,72 @@ pub fn build_bin_label(
                 right_align: false,
             });
         }
+        BarcodeStyle::TextOnly => {
+            let max_lines = (((h - content_top - margin - 8.0) / 8.5).floor().max(1.0)) as usize;
+            let max_chars = ((w - margin * 2.0) / 3.9) as usize;
+            if parts_in_bin.is_empty() {
+                texts.push(TextRun {
+                    x: margin,
+                    y: content_top,
+                    size: 7.5,
+                    bold: false,
+                    mono: false,
+                    text: truncate_ascii(&loc.location.name, max_chars.max(12)),
+                    right_align: false,
+                });
+            } else {
+                for (idx, p) in parts_in_bin.iter().take(max_lines).enumerate() {
+                    texts.push(TextRun {
+                        x: margin,
+                        y: content_top + (idx as f64) * 8.5,
+                        size: 6.5,
+                        bold: false,
+                        mono: true,
+                        text: truncate_ascii(&format!("{} {}", p.sku, p.name), max_chars.max(12)),
+                        right_align: false,
+                    });
+                }
+                if parts_in_bin.len() > max_lines {
+                    texts.push(TextRun {
+                        x: margin,
+                        y: h - margin - 1.0,
+                        size: 6.0,
+                        bold: true,
+                        mono: false,
+                        text: format!(
+                            "+{} more parts (${:.2})",
+                            parts_in_bin.len() - max_lines,
+                            loc.total_value
+                        ),
+                        right_align: false,
+                    });
+                }
+            }
+        }
+        BarcodeStyle::BarcodeOnly => {
+            let bar_margin = (margin + 2.0).min(w * 0.08);
+            let bar_y = margin + 17.0;
+            let bar_h = (h - bar_y - margin - 9.0).max(18.0);
+            let c128 = encode_code128b(&c128_payload)?;
+            push_c128_rects(
+                &mut rects,
+                &c128,
+                bar_margin,
+                bar_y,
+                w - bar_margin * 2.0,
+                bar_h,
+            );
+            let code_x = ((w - (c128_payload.len() as f64) * 3.9) / 2.0).max(margin);
+            texts.push(TextRun {
+                x: code_x,
+                y: h - margin - 1.0,
+                size: 6.5,
+                bold: false,
+                mono: true,
+                text: c128_payload,
+                right_align: false,
+            });
+        }
     }
 
     Ok(LabelSpec {
@@ -659,11 +859,7 @@ pub fn render_label_svg(spec: &LabelSpec) -> String {
         ));
     }
     for t in &spec.texts {
-        let family = if t.mono {
-            "monospace"
-        } else {
-            "sans-serif"
-        };
+        let family = if t.mono { "monospace" } else { "sans-serif" };
         let weight = if t.bold { "bold" } else { "normal" };
         let anchor = if t.right_align { "end" } else { "start" };
         out.push_str(&format!(
@@ -762,6 +958,74 @@ fn push_c128_rects(
     }
 }
 
+fn wrap_ascii(s: &str, max_chars: usize, max_lines: usize) -> Vec<String> {
+    let clean = to_clean_ascii(s);
+    if clean.is_empty() || max_lines == 0 {
+        return Vec::new();
+    }
+    let width = max_chars.max(4);
+    let mut lines: Vec<String> = Vec::new();
+    let mut current = String::new();
+    let words: Vec<&str> = clean.split_whitespace().collect();
+
+    for (idx, word) in words.iter().enumerate() {
+        let candidate_len = if current.is_empty() {
+            word.len()
+        } else {
+            current.len() + 1 + word.len()
+        };
+        if candidate_len <= width {
+            if !current.is_empty() {
+                current.push(' ');
+            }
+            current.push_str(word);
+            continue;
+        }
+
+        if lines.len() + 1 >= max_lines {
+            let mut rem = if current.is_empty() {
+                String::new()
+            } else {
+                format!("{} ", current)
+            };
+            rem.push_str(&words[idx..].join(" "));
+            lines.push(truncate_ascii(&rem, width));
+            current.clear();
+            break;
+        }
+
+        if !current.is_empty() {
+            lines.push(current);
+            current = String::new();
+        }
+        if word.len() <= width {
+            current.push_str(word);
+        } else {
+            let mut rest = *word;
+            while rest.len() > width && lines.len() + 1 < max_lines {
+                lines.push(rest[..width].to_string());
+                rest = &rest[width..];
+            }
+            if lines.len() + 1 >= max_lines {
+                let mut rem = rest.to_string();
+                if idx + 1 < words.len() {
+                    rem.push(' ');
+                    rem.push_str(&words[idx + 1..].join(" "));
+                }
+                lines.push(truncate_ascii(&rem, width));
+                current.clear();
+                break;
+            }
+            current.push_str(rest);
+        }
+    }
+
+    if !current.is_empty() && lines.len() < max_lines {
+        lines.push(current);
+    }
+    lines
+}
+
 fn truncate_ascii(s: &str, max_len: usize) -> String {
     let ascii = to_clean_ascii(s);
     if ascii.len() <= max_len {
@@ -797,4 +1061,90 @@ fn xml_escape(s: &str) -> String {
 
 fn round2(v: f64) -> f64 {
     (v * 100.0).round() / 100.0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::barcodes::phomemo::{
+        decode_image_bytes_to_luma, encode_m110_packet, render_label_png, PHOMEMO_DPI,
+    };
+
+    fn sample_part() -> Part {
+        Part {
+            id: 1,
+            sku: "SEN-002".to_string(),
+            category: "sensors-modules".to_string(),
+            name: "DC 6-60V 400W BLDC Brushless Motor Controller PWM".to_string(),
+            spec: "12V 24V 36V 48V Hall Sensor".to_string(),
+            package: "Module".to_string(),
+            qty: 4,
+            min_qty: 1,
+            unit_cost: 9.50,
+            currency: "USD".to_string(),
+            location_id: None,
+            location_code: Some("BIN-B2".to_string()),
+            location_name: None,
+            primary_supplier_id: None,
+            primary_supplier_name: Some("Amazon".to_string()),
+            mpn: String::new(),
+            supplier_sku: String::new(),
+            product_url: String::new(),
+            datasheet_url: String::new(),
+            barcode_value: "SKU:SEN-002".to_string(),
+            projects_tags: "-".to_string(),
+            description: String::new(),
+            notes: String::new(),
+            image_path: String::new(),
+            pinout_image_path: String::new(),
+            created_at: String::new(),
+            updated_at: String::new(),
+            extended_value: 38.0,
+            low_stock: false,
+        }
+    }
+
+    #[test]
+    fn parses_all_barcode_styles() {
+        assert_eq!(BarcodeStyle::from_str("text"), BarcodeStyle::TextOnly);
+        assert_eq!(BarcodeStyle::from_str("label"), BarcodeStyle::TextOnly);
+        assert_eq!(BarcodeStyle::from_str("none"), BarcodeStyle::TextOnly);
+        assert_eq!(
+            BarcodeStyle::from_str("barcode_only"),
+            BarcodeStyle::BarcodeOnly
+        );
+        assert_eq!(BarcodeStyle::from_str("barcode"), BarcodeStyle::BarcodeOnly);
+        assert_eq!(BarcodeStyle::from_str("code128"), BarcodeStyle::Code128);
+        assert_eq!(BarcodeStyle::from_str("qr"), BarcodeStyle::Qr);
+        assert_eq!(BarcodeStyle::from_str("combo"), BarcodeStyle::Combo);
+    }
+
+    #[test]
+    fn builds_text_only_part_label_for_phomemo() {
+        let part = sample_part();
+        let spec =
+            build_part_label(&part, LabelPreset::Phomemo40x30, BarcodeStyle::TextOnly).unwrap();
+        assert_eq!(spec.rects.len(), 1);
+        assert!(spec.texts.iter().any(|t| t.text.contains("SEN-002")));
+        assert!(spec.texts.iter().any(|t| t.text.contains("Brushless")));
+        let svg = render_label_svg(&spec);
+        assert!(svg.contains("<svg "));
+        assert!(svg.contains("SEN-002"));
+    }
+
+    #[test]
+    fn builds_barcode_only_part_label_for_phomemo_sizes() {
+        let part = sample_part();
+        for preset in [LabelPreset::Phomemo40x30, LabelPreset::Phomemo30x20] {
+            let spec = build_part_label(&part, preset, BarcodeStyle::BarcodeOnly).unwrap();
+            assert!(spec.rects.len() > 10);
+            assert!(spec.texts.iter().any(|t| t.text == "SEN-002"));
+            let svg = render_label_svg(&spec);
+            assert!(svg.contains("<svg "));
+            let png = render_label_png(&spec, PHOMEMO_DPI).unwrap();
+            let luma = decode_image_bytes_to_luma(&png).unwrap();
+            let pkt = encode_m110_packet(&luma, 10, "gap", 1);
+            assert!(!pkt.is_empty());
+        }
+    }
 }

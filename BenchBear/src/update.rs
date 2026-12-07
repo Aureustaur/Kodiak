@@ -152,15 +152,21 @@ pub async fn check_github_updates(wiki_root: &Path) -> UpdateCheckResult {
         }
     };
 
-    let release_api = format!("https://api.github.com/repos/{}/releases/latest", GITHUB_REPO);
+    let release_api = format!(
+        "https://api.github.com/repos/{}/releases/latest",
+        GITHUB_REPO
+    );
     match fetch_github_json(&client, &release_api).await {
         Ok((200, val)) => {
             apply_release_json(&mut res, &val);
-            return res;
+            res
         }
         Ok((404, _)) => {
             // Repository has no published GitHub Release yet; fall back to git tags.
-            let tags_api = format!("https://api.github.com/repos/{}/tags?per_page=1", GITHUB_REPO);
+            let tags_api = format!(
+                "https://api.github.com/repos/{}/tags?per_page=1",
+                GITHUB_REPO
+            );
             match fetch_github_json(&client, &tags_api).await {
                 Ok((200, val)) => {
                     if let Some(tag) = val
@@ -176,7 +182,7 @@ pub async fn check_github_updates(wiki_root: &Path) -> UpdateCheckResult {
                         res.release_name = format!("Tag {}", tag);
                         res.update_available = is_newer_version(&ver, &res.current_version);
                     }
-                    return res;
+                    res
                 }
                 Ok((status, val)) => {
                     let msg = val
@@ -184,11 +190,11 @@ pub async fn check_github_updates(wiki_root: &Path) -> UpdateCheckResult {
                         .and_then(|v| v.as_str())
                         .unwrap_or("GitHub tags API error");
                     res.error = Some(format!("GitHub returned HTTP {}: {}", status, msg));
-                    return res;
+                    res
                 }
                 Err(e) => {
                     res.error = Some(format!("Could not reach GitHub tags API: {}", e));
-                    return res;
+                    res
                 }
             }
         }
@@ -198,11 +204,11 @@ pub async fn check_github_updates(wiki_root: &Path) -> UpdateCheckResult {
                 .and_then(|v| v.as_str())
                 .unwrap_or("GitHub releases API error");
             res.error = Some(format!("GitHub returned HTTP {}: {}", status, msg));
-            return res;
+            res
         }
         Err(e) => {
             res.error = Some(format!("Could not reach GitHub: {}", e));
-            return res;
+            res
         }
     }
 }

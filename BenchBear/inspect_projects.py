@@ -9,7 +9,7 @@ import os
 import re
 import sys
 
-from wiki_config import load_wiki_config, ensure_workspace_ready
+from wiki_config import load_wiki_config, ensure_workspace_ready, iter_project_folders
 
 WIKI_DIR = str(ensure_workspace_ready())
 OUT_PATH = os.path.join(WIKI_DIR, "projects_inventory.json")
@@ -40,18 +40,16 @@ SKIP_DIRS = {
 
 def scan_projects():
     cfg = load_wiki_config()
-    projects_dir = cfg["projects_dir"]
+    projects_dirs = cfg.get("projects_dirs") or [cfg["projects_dir"]]
     inventory = {}
 
-    if not os.path.isdir(projects_dir):
-        print(f":: [BenchBear] Error: Projects directory not found: {projects_dir}")
+    existing_roots = [d for d in projects_dirs if os.path.isdir(d)]
+    if not existing_roots:
+        print(f":: [ProjectsWiki] Error: No projects directory found in: {projects_dirs}")
         return
 
-    print(f":: [BenchBear] Scanning projects directory: {projects_dir}")
-    for proj_name in sorted(os.listdir(projects_dir)):
-        proj_path = os.path.join(projects_dir, proj_name)
-        if not os.path.isdir(proj_path) or proj_name.startswith("."):
-            continue
+    print(f":: [ProjectsWiki] Scanning projects directories: {', '.join(existing_roots)}")
+    for proj_name, proj_path, root_dir in iter_project_folders(existing_roots):
 
         files_list = []
         subdirs = set()
@@ -97,6 +95,8 @@ def scan_projects():
 
         inventory[proj_name] = {
             "name": proj_name,
+            "source_dir": root_dir,
+            "full_path": proj_path,
             "total_files": sum(ext_counts.values()),
             "total_size_bytes": total_size,
             "subdirs": sorted(subdirs)[:40],
@@ -107,7 +107,7 @@ def scan_projects():
 
     with open(OUT_PATH, "w", encoding="utf-8") as f:
         json.dump(inventory, f, indent=2)
-    print(f":: [BenchBear] Scanned {len(inventory)} projects into {OUT_PATH}")
+    print(f":: [ProjectsWiki] Scanned {len(inventory)} projects into {OUT_PATH}")
 
 
 if __name__ == "__main__":

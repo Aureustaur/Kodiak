@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-build_wiki.py - AI Documentation Generator for BenchBear.
+build_wiki.py - AI Documentation Generator for Kodiak ProjectsWiki.
 
 Synthesizes rich technical documentation pages for local project repositories
 using local Ollama models with zero cloud data transmission.
@@ -13,7 +13,7 @@ import sys
 import urllib.request
 from typing import List, Optional
 
-from wiki_config import load_wiki_config, ensure_workspace_ready
+from wiki_config import load_wiki_config, ensure_workspace_ready, iter_project_folders, resolve_project_path, normalize_projects_dirs
 
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 WIKI_DIR = str(ensure_workspace_ready())
@@ -118,9 +118,10 @@ def build_doc_for_project(
     ollama_url: str = "http://127.0.0.1:11434",
     overwrite: bool = False,
     dry_run: bool = False,
+    explicit_project_path: Optional[str] = None,
 ) -> bool:
     """Generates markdown documentation for a given project."""
-    project_path = os.path.join(projects_dir, project_name)
+    project_path = explicit_project_path or os.path.join(projects_dir, project_name)
     if not os.path.isdir(project_path):
         print(f"[!] Project directory not found: {project_path}")
         return False
@@ -176,59 +177,67 @@ def sync_catalog():
 
 def main():
     cfg = load_wiki_config()
-    default_projects_dir = cfg["projects_dir"]
+    default_projects_dirs = cfg.get("projects_dirs") or [cfg["projects_dir"]]
     default_model = cfg["ollama_model"]
     default_ollama_url = cfg["ollama_url"]
 
     parser = argparse.ArgumentParser(description="BenchBear Documentation Generator")
     parser.add_argument("--project", "-p", help="Target a specific project folder by name")
-    parser.add_argument("--projects-dir", "-d", default=default_projects_dir, help="Path to Projects directory")
+    parser.add_argument(
+        "--projects-dir",
+        "-d",
+        action="append",
+        dest="projects_dirs",
+        default=None,
+        help="Path to a Projects directory (repeatable; defaults to configured folders)",
+    )
     parser.add_argument("--model", "-m", default=default_model, help=f"Ollama model (default: {default_model})")
     parser.add_argument("--ollama-url", default=default_ollama_url, help=f"Ollama URL (default: {default_ollama_url})")
-    parser.add_argument("--all", "-a", action="store_true", help="Generate docs for ALL projects in the directory")
+    parser.add_argument("--all", "-a", action="store_true", help="Generate docs for ALL projects in configured folders")
     parser.add_argument("--overwrite", action="store_true", help="Overwrite existing project markdown files")
     parser.add_argument("--dry-run", action="store_true", help="Display prompt and context without calling Ollama")
     parser.add_argument("--no-sync", action="store_true", help="Do not trigger make_wiki.py catalog sync upon completion")
 
     args = parser.parse_args()
 
-    projects_dir = os.path.realpath(os.path.expanduser(args.projects_dir))
-    if not os.path.isdir(projects_dir):
-        print(f"[!] Projects directory does not exist: {projects_dir}")
+    active_dirs = normalize_projects_dirs(args.projects_dirs) if args.projects_dirs else list(default_projects_dirs)
+    existing_dirs = [d for d in active_dirs if os.path.isdir(d)]
+    if not existing_dirs:
+        print(f"[!] No existing projects directories found: {active_dirs}")
         sys.exit(1)
 
-    print(f":: [BenchBear] Active projects root: {projects_dir}")
+    print(f":: [BenchBear] Active project roots: {', '.join(existing_dirs)}")
     print(f":: [BenchBear] Target model: {args.model}")
 
     success_count = 0
     failure_count = 0
 
     if args.project:
+        resolved = resolve_project_path(args.project, existing_dirs)
+        parent = os.path.dirname(resolved) if resolved else existing_dirs[0]
         ok = build_doc_for_project(
             args.project,
-            projects_dir,
+            parent,
             model=args.model,
             ollama_url=args.ollama_url,
             overwrite=args.overwrite,
             dry_run=args.dry_run,
+            explicit_project_path=resolved,
         )
         if ok:
             success_count += 1
         else:
             failure_count += 1
     elif args.all:
-        candidates = sorted(os.listdir(projects_dir))
-        for proj in candidates:
-            p_path = os.path.join(projects_dir, proj)
-            if not os.path.isdir(p_path) or proj.startswith("."):
-                continue
+        for display_name, p_path, root_dir in iter_project_folders(existing_dirs):
             ok = build_doc_for_project(
-                proj,
-                projects_dir,
+                display_name,
+                root_dir,
                 model=args.model,
                 ollama_url=args.ollama_url,
                 overwrite=args.overwrite,
                 dry_run=args.dry_run,
+                explicit_project_path=p_path,
             )
             if ok:
                 success_count += 1

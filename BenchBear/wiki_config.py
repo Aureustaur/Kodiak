@@ -52,7 +52,7 @@ def ensure_workspace_ready() -> Path:
         (ws / sub).mkdir(parents=True, exist_ok=True)
 
     src_docs = WIKI_DIR / "docs"
-    for name in ("index.md", "demo-project.md", "inventory-hub.md", "extra.css", "extra.js", "Bear-built-logo.png"):
+    for name in ("index.md", "demo-project.md", "inventory-hub.md", "settings.md", "extra.css", "extra.js", "benchbear-icon.png"):
         _copy_if_changed(src_docs / name, docs_dir / name)
 
     src_mkdocs = WIKI_DIR / "mkdocs.yml"

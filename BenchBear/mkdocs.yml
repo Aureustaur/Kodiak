@@ -2,12 +2,12 @@ site_name: BenchBear
 site_description: Local-first project wiki, hardware inventory, bins, suppliers, and barcode labels
 theme:
   name: material
-  logo: Bear-built-logo.png
-  favicon: Bear-built-logo.png
+  logo: benchbear-icon.png
+  favicon: benchbear-icon.png
   palette:
     scheme: slate
-    primary: deep orange
-    accent: deep orange
+    primary: green
+    accent: green
   features:
     - navigation.instant
     - navigation.instant.prefetch
@@ -47,3 +47,4 @@ nav:
       - 'Live Inventory & Barcodes': inventory-hub.md
   - 'Hardware & Electronics':
       - 'demo-project': demo-project.md
+  - Settings: settings.md

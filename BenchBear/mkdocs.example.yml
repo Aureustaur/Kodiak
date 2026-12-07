@@ -1,0 +1,59 @@
+site_name: BenchBear
+site_description: Interactive hardware, electronics, embedded systems, inventory, and barcode hub
+theme:
+  name: material
+  logo: benchbear-icon.png
+  favicon: benchbear-icon.png
+  palette:
+    scheme: slate
+    primary: green
+    accent: green
+  features:
+    - navigation.instant
+    - navigation.instant.prefetch
+    - navigation.instant.progress
+    - navigation.tracking
+    - navigation.tabs
+    - navigation.sections
+    - navigation.top
+    - search.suggest
+    - search.highlight
+    - content.code.copy
+
+extra_css:
+  - extra.css
+
+extra_javascript:
+  - extra.js
+
+plugins:
+  - search
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - md_in_html
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.details
+  - pymdownx.superfences
+  - pymdownx.highlight:
+      anchor_linenums: true
+
+nav:
+  - 'Project Explorer':
+      - 'All Projects': index.md
+      - 'General & Prototypes':
+          - 'Demo Project': demo-project.md
+  - 'Inventory & Parts':
+      - 'Live Inventory & Barcodes': inventory-hub.md
+      - 'Hardware': inventory/hardware.md
+      - 'MCU': inventory/mcu.md
+      - 'Passives': inventory/passives.md
+      - 'Sensors': inventory/sensors.md
+      - 'Connectors': inventory/connectors.md
+      - 'Project BOMs':
+          - 'Demo Project': projects/demo-project.md
+          - 'Rover': projects/rover.md
+  - 'Settings': settings.md

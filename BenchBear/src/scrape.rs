@@ -19,11 +19,15 @@ pub fn validate_public_http_url(raw_url: &str) -> Result<(String, String)> {
     if trimmed.is_empty() {
         return Err(anyhow!("URL cannot be empty"));
     }
-    let parsed = reqwest::Url::parse(trimmed)
-        .map_err(|e| anyhow!("Invalid URL: {}", e))?;
+    let parsed = reqwest::Url::parse(trimmed).map_err(|e| anyhow!("Invalid URL: {}", e))?;
     match parsed.scheme() {
         "http" | "https" => {}
-        other => return Err(anyhow!("Unsupported URL scheme '{}'; use http:// or https://", other)),
+        other => {
+            return Err(anyhow!(
+                "Unsupported URL scheme '{}'; use http:// or https://",
+                other
+            ))
+        }
     }
     let host = parsed
         .host_str()
@@ -41,7 +45,10 @@ pub fn validate_public_http_url(raw_url: &str) -> Result<(String, String)> {
     let clean_host = host.trim_start_matches('[').trim_end_matches(']');
     if let Ok(ip) = clean_host.parse::<IpAddr>() {
         if is_private_or_loopback_ip(ip) {
-            return Err(anyhow!("Private or loopback IP addresses are not allowed: {}", ip));
+            return Err(anyhow!(
+                "Private or loopback IP addresses are not allowed: {}",
+                ip
+            ));
         }
     }
 
@@ -164,7 +171,10 @@ pub async fn fetch_product_url(raw_url: &str, db: &Database) -> Result<ProductUr
 
     let resp_res = client
         .get(&clean_url)
-        .header(ACCEPT, "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
+        .header(
+            ACCEPT,
+            "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+        )
         .header(ACCEPT_LANGUAGE, "en-US,en;q=0.9")
         .send()
         .await;
@@ -221,7 +231,8 @@ pub fn base_draft_from_url(url: &str, host: &str) -> ProductUrlDraft {
     let mut fallback_name = String::new();
 
     if supplier_name == "Amazon" {
-        if let Some(asin) = capture_first(url, r"(?i)/(?:dp|gp/product)/([A-Z0-9]{10})(?:[/?#]|$)") {
+        if let Some(asin) = capture_first(url, r"(?i)/(?:dp|gp/product)/([A-Z0-9]{10})(?:[/?#]|$)")
+        {
             supplier_sku = asin.to_uppercase();
         }
         if let Some(slug) = capture_first(url, r"(?i)amazon\.[^/]+/([^/]+)/(?:dp|gp/product)/") {
@@ -292,7 +303,9 @@ pub fn is_antibot_or_captcha(status: u16, html: &str) -> bool {
     {
         return true;
     }
-    matches!(status, 403 | 429 | 503) && !lower.contains("application/ld+json") && !lower.contains("producttitle")
+    matches!(status, 403 | 429 | 503)
+        && !lower.contains("application/ld+json")
+        && !lower.contains("producttitle")
 }
 
 pub fn enrich_draft_from_html(draft: &mut ProductUrlDraft, html: &str) {
@@ -304,10 +317,20 @@ pub fn enrich_draft_from_html(draft: &mut ProductUrlDraft, html: &str) {
     let mut mpn_val = String::new();
 
     // 1. JSON-LD <script type="application/ld+json">
-    if let Ok(re_ld) = Regex::new(r#"(?is)<script[^>]*type\s*=\s*["']application/ld\+json["'][^>]*>(.*?)</script>"#) {
+    if let Ok(re_ld) = Regex::new(
+        r#"(?is)<script[^>]*type\s*=\s*["']application/ld\+json["'][^>]*>(.*?)</script>"#,
+    ) {
         for cap in re_ld.captures_iter(html) {
             if let Ok(json_val) = serde_json::from_str::<Value>(cap[1].trim()) {
-                extract_product_jsonld(&json_val, &mut title, &mut desc, &mut price, &mut currency, &mut sku_val, &mut mpn_val);
+                extract_product_jsonld(
+                    &json_val,
+                    &mut title,
+                    &mut desc,
+                    &mut price,
+                    &mut currency,
+                    &mut sku_val,
+                    &mut mpn_val,
+                );
             }
         }
     }
@@ -340,7 +363,10 @@ pub fn enrich_draft_from_html(draft: &mut ProductUrlDraft, html: &str) {
 
     // 3. Site-specific / HTML fallbacks (Amazon productTitle & prices, <title>)
     if draft.supplier_name == "Amazon" || title.is_empty() {
-        if let Some(amz_title) = capture_first(html, r#"(?is)<span[^>]*id\s*=\s*["']productTitle["'][^>]*>(.*?)</span>"#) {
+        if let Some(amz_title) = capture_first(
+            html,
+            r#"(?is)<span[^>]*id\s*=\s*["']productTitle["'][^>]*>(.*?)</span>"#,
+        ) {
             let clean = strip_tags(&amz_title);
             if !clean.is_empty() {
                 title = clean;
@@ -354,14 +380,23 @@ pub fn enrich_draft_from_html(draft: &mut ProductUrlDraft, html: &str) {
     }
 
     if price.is_none() {
-        if let Some(offscreen) = capture_first(html, r#"(?is)class\s*=\s*["'][^"']*a-offscreen[^"']*["'][^>]*>\s*([$€£]?\s*[0-9,]+\.\d{2})"#) {
+        if let Some(offscreen) = capture_first(
+            html,
+            r#"(?is)class\s*=\s*["'][^"']*a-offscreen[^"']*["'][^>]*>\s*([$€£]?\s*[0-9,]+\.\d{2})"#,
+        ) {
             price = parse_price_str(&offscreen);
         }
     }
     if price.is_none() {
         if let (Some(w), Some(f)) = (
-            capture_first(html, r#"(?is)class\s*=\s*["'][^"']*a-price-whole[^"']*["'][^>]*>\s*([0-9,]+)"#),
-            capture_first(html, r#"(?is)class\s*=\s*["'][^"']*a-price-fraction[^"']*["'][^>]*>\s*(\d{2})"#),
+            capture_first(
+                html,
+                r#"(?is)class\s*=\s*["'][^"']*a-price-whole[^"']*["'][^>]*>\s*([0-9,]+)"#,
+            ),
+            capture_first(
+                html,
+                r#"(?is)class\s*=\s*["'][^"']*a-price-fraction[^"']*["'][^>]*>\s*(\d{2})"#,
+            ),
         ) {
             price = parse_price_str(&format!("{}.{}", w, f));
         }
@@ -392,7 +427,8 @@ pub fn enrich_draft_from_html(draft: &mut ProductUrlDraft, html: &str) {
 
     let cleaned_desc = clean_store_title(&decode_html_entities(&strip_tags(&desc)));
     if !cleaned_title.is_empty() {
-        let (concise_name, detailed_spec) = split_concise_name_and_spec(&cleaned_title, &cleaned_desc);
+        let (concise_name, detailed_spec) =
+            split_concise_name_and_spec(&cleaned_title, &cleaned_desc);
         draft.name = concise_name;
         draft.spec = detailed_spec;
     } else if !cleaned_desc.is_empty() {
@@ -458,16 +494,33 @@ pub fn canonicalize_product_url(raw_url: &str, supplier: &str, supplier_sku: &st
     };
     let host = parsed.host_str().unwrap_or("").to_ascii_lowercase();
 
-    if supplier == "Amazon" && supplier_sku.len() == 10 && supplier_sku.chars().all(|c| c.is_ascii_alphanumeric()) {
-        return format!("{}://{}/dp/{}", parsed.scheme(), host, supplier_sku.to_uppercase());
+    if supplier == "Amazon"
+        && supplier_sku.len() == 10
+        && supplier_sku.chars().all(|c| c.is_ascii_alphanumeric())
+    {
+        return format!(
+            "{}://{}/dp/{}",
+            parsed.scheme(),
+            host,
+            supplier_sku.to_uppercase()
+        );
     }
-    if supplier == "Adafruit" && !supplier_sku.is_empty() && supplier_sku.chars().all(|c| c.is_ascii_digit()) {
+    if supplier == "Adafruit"
+        && !supplier_sku.is_empty()
+        && supplier_sku.chars().all(|c| c.is_ascii_digit())
+    {
         return format!("{}://{}/product/{}", parsed.scheme(), host, supplier_sku);
     }
-    if supplier == "SparkFun" && !supplier_sku.is_empty() && supplier_sku.chars().all(|c| c.is_ascii_digit()) {
+    if supplier == "SparkFun"
+        && !supplier_sku.is_empty()
+        && supplier_sku.chars().all(|c| c.is_ascii_digit())
+    {
         return format!("{}://{}/products/{}", parsed.scheme(), host, supplier_sku);
     }
-    if supplier == "AliExpress" && !supplier_sku.is_empty() && supplier_sku.chars().all(|c| c.is_ascii_digit()) {
+    if supplier == "AliExpress"
+        && !supplier_sku.is_empty()
+        && supplier_sku.chars().all(|c| c.is_ascii_digit())
+    {
         return format!("{}://{}/item/{}.html", parsed.scheme(), host, supplier_sku);
     }
 
@@ -479,7 +532,18 @@ pub fn canonicalize_product_url(raw_url: &str, supplier: &str, supplier_sku: &st
             !(kl.starts_with("utm_")
                 || matches!(
                     kl.as_str(),
-                    "ref" | "ref_" | "qid" | "sr" | "sprefix" | "keywords" | "dib" | "dib_tag" | "fbclid" | "gclid" | "psc" | "th"
+                    "ref"
+                        | "ref_"
+                        | "qid"
+                        | "sr"
+                        | "sprefix"
+                        | "keywords"
+                        | "dib"
+                        | "dib_tag"
+                        | "fbclid"
+                        | "gclid"
+                        | "psc"
+                        | "th"
                 ))
         })
         .map(|(k, v)| (k.into_owned(), v.into_owned()))
@@ -500,15 +564,16 @@ pub fn canonicalize_product_url(raw_url: &str, supplier: &str, supplier_sku: &st
 pub fn split_concise_name_and_spec(raw_title: &str, existing_desc: &str) -> (String, String) {
     // 1. Strip leading pack count prefixes ("3PCS ", "5-Pack ", "Pack of 10 ")
     let mut cleaned = raw_title.trim().to_string();
-    for pat in [
-        r"(?i)^(?:\(\s*\d{1,4}\s*(?:pcs|pieces|pack)\s*\)|\d{1,4}\s*[- ]?(?:pcs|pieces|pack)|pack\s+of\s+\d{1,4})\s*[-,:]*\s*",
-    ] {
+    {
+        let pat = r"(?i)^(?:\(\s*\d{1,4}\s*(?:pcs|pieces|pack)\s*\)|\d{1,4}\s*[- ]?(?:pcs|pieces|pack)|pack\s+of\s+\d{1,4})\s*[-,:]*\s*";
         if let Ok(re) = Regex::new(pat) {
             cleaned = re.replace(&cleaned, "").trim().to_string();
         }
     }
     // Strip trailing "(5pcs)" / "5-Pack" too
-    if let Ok(re_trail) = Regex::new(r"(?i)\s*(?:\(\s*\d{1,4}\s*(?:pcs|pieces|pack)\s*\)|,\s*\d{1,4}\s*[- ]?(?:pcs|pieces|pack))$") {
+    if let Ok(re_trail) = Regex::new(
+        r"(?i)\s*(?:\(\s*\d{1,4}\s*(?:pcs|pieces|pack)\s*\)|,\s*\d{1,4}\s*[- ]?(?:pcs|pieces|pack))$",
+    ) {
         cleaned = re_trail.replace(&cleaned, "").trim().to_string();
     }
 
@@ -529,7 +594,20 @@ pub fn split_concise_name_and_spec(raw_title: &str, existing_desc: &str) -> (Str
 
     // 3. Extract concise name at first SEO delimiter or word boundary <= 56 chars
     let mut name_part = normalized.clone();
-    for delim in [", ", " | ", " - ", " — ", " with ", " With ", " for ", " For ", " compatible ", " Compatible ", " suitable ", " ideal "] {
+    for delim in [
+        ", ",
+        " | ",
+        " - ",
+        " — ",
+        " with ",
+        " With ",
+        " for ",
+        " For ",
+        " compatible ",
+        " Compatible ",
+        " suitable ",
+        " ideal ",
+    ] {
         if let Some(pos) = name_part.find(delim) {
             if pos >= 12 {
                 name_part = name_part[..pos].trim().to_string();
@@ -542,7 +620,7 @@ pub fn split_concise_name_and_spec(raw_title: &str, existing_desc: &str) -> (Str
     let remainder = normalized
         .strip_prefix(&concise_name)
         .unwrap_or(&normalized)
-        .trim_start_matches(|c: char| matches!(c, ',' | '-' | '|' | ':' | ' '))
+        .trim_start_matches([',', '-', '|', ':', ' '])
         .trim()
         .to_string();
 
@@ -615,7 +693,9 @@ fn extract_product_description(html: &str, fallback_desc: &str) -> String {
         if out.is_empty() {
             out = prod_desc;
         } else if out.chars().count() < 250
-            && !out.to_ascii_lowercase().contains(&prod_desc.to_ascii_lowercase())
+            && !out
+                .to_ascii_lowercase()
+                .contains(&prod_desc.to_ascii_lowercase())
         {
             out = format!("{}\n\n{}", out, prod_desc);
         }
@@ -641,7 +721,10 @@ fn extract_product_description(html: &str, fallback_desc: &str) -> String {
 fn truncate_word_boundary(s: &str, max_chars: usize) -> String {
     let trimmed = s.trim();
     if trimmed.chars().count() <= max_chars {
-        return trimmed.trim_end_matches(|c: char| matches!(c, ',' | '-' | '|' | ':')).trim().to_string();
+        return trimmed
+            .trim_end_matches([',', '-', '|', ':'])
+            .trim()
+            .to_string();
     }
     let mut last_space_byte = None;
     let mut cutoff_byte = trimmed.len();
@@ -656,7 +739,7 @@ fn truncate_word_boundary(s: &str, max_chars: usize) -> String {
     }
     let slice_end = last_space_byte.filter(|&p| p >= 12).unwrap_or(cutoff_byte);
     trimmed[..slice_end]
-        .trim_end_matches(|c: char| matches!(c, ',' | '-' | '|' | ':' | '('))
+        .trim_end_matches([',', '-', '|', ':', '('])
         .trim()
         .to_string()
 }
@@ -682,9 +765,11 @@ fn extract_product_jsonld(
             }
             let is_product = match map.get("@type") {
                 Some(Value::String(s)) => s.eq_ignore_ascii_case("Product"),
-                Some(Value::Array(arr)) => arr
-                    .iter()
-                    .any(|v| v.as_str().map(|s| s.eq_ignore_ascii_case("Product")).unwrap_or(false)),
+                Some(Value::Array(arr)) => arr.iter().any(|v| {
+                    v.as_str()
+                        .map(|s| s.eq_ignore_ascii_case("Product"))
+                        .unwrap_or(false)
+                }),
                 _ => false,
             };
             if is_product {
@@ -806,7 +891,9 @@ fn detect_supplier_name(host: &str) -> String {
 }
 
 fn strip_compatibility_clauses(lower: &str) -> String {
-    if let Ok(re) = Regex::new(r"(?i)\b(?:for|compatible\s+with|works\s+with|used\s+with|fits|suitable\s+for|ideal\s+for)\s+[^,;.|()\[\]]{1,80}") {
+    if let Ok(re) = Regex::new(
+        r"(?i)\b(?:for|compatible\s+with|works\s+with|used\s+with|fits|suitable\s+for|ideal\s+for)\s+[^,;.|()\[\]]{1,80}",
+    ) {
         re.replace_all(lower, " ").into_owned()
     } else {
         lower.to_string()
@@ -840,83 +927,816 @@ fn find_matching_kw<'a>(haystack: &str, kws: &[&'a str]) -> Option<&'a str> {
 fn classify_part_category_text_with_reason(text: &str) -> Option<(String, String)> {
     let lower = text.to_ascii_lowercase();
     let stripped = strip_compatibility_clauses(&lower);
-    let sensor_module_kws = [
-        "sensor", "bme280", "bmp280", "dht11", "dht22", "ds18b20",
-        "ina219", "qmc5883", "hmc5883", "mpu6050", "oled", "lcd", "tft",
-        "e-ink", "eink", "display", "gps", "imu", "compass",
-        "accelerometer", "gyroscope", "ultrasonic", "camera", "lidar",
-        "rfid", "nfc", "transceiver", "lora", "nrf24", "rtc",
-        "real time clock", "ds1307", "ds3231", "dac", "adc", "pcm5102",
-        "pcm1808", "max98357", "amplifier", "multiplexer", "mux",
-        "breakout", "charger", "charging module", "charge controller",
-        "mppt", "motor controller", "motor driver", "bldc",
-        "buck converter", "boost converter", "voltage regulator",
-        "relay", "ssr-",
+
+    let rules: &[(&str, &[&str])] = &[
+        (
+            "filament-and-resin",
+            &[
+                "pla filament",
+                "petg filament",
+                "abs filament",
+                "asa filament",
+                "tpu filament",
+                "nylon filament",
+                "1.75mm filament",
+                "3d printer filament",
+                "uv resin",
+                "photopolymer resin",
+                "filament spool",
+            ],
+        ),
+        (
+            "displays",
+            &[
+                "oled",
+                "lcd",
+                "tft",
+                "e-ink",
+                "eink",
+                "e-paper",
+                "epaper",
+                "12864",
+                "ssd1306",
+                "ili9341",
+                "st7789",
+                "7-segment",
+                "seven segment",
+                "dot matrix",
+                "led matrix",
+                "display",
+            ],
+        ),
+        (
+            "3d-printer-parts",
+            &[
+                "3d printer",
+                "hotend",
+                "hot end",
+                "extruder",
+                "mk8 nozzle",
+                "v6 nozzle",
+                "brass nozzle",
+                "hardened nozzle",
+                "pei plate",
+                "build plate",
+                "ptfe tube",
+                "bowden",
+                "gt2 belt",
+                "gt2 pulley",
+                "heater cartridge",
+                "bltouch",
+                "cr touch",
+                "linear rail",
+                "mgn12",
+                "filament sensor",
+            ],
+        ),
+        (
+            "optics-and-cameras",
+            &[
+                "camera module",
+                "pi camera",
+                "ov2640",
+                "ov5640",
+                "ov7670",
+                "usb camera",
+                "webcam",
+                "laser diode",
+                "ir receiver",
+                "ir emitter",
+                "photodiode",
+                "camera lens",
+            ],
+        ),
     ];
-    let mcu_board_kws = [
-        "esp32", "rp2040", "stm32", "arduino", "teensy", "pico",
-        "atmega", "microcontroller", "dev board", "development board",
-        "feather", "devkit",
+
+    for (cat, kws) in rules {
+        if let Some(kw) = find_matching_kw(&stripped, kws) {
+            return Some(((*cat).to_string(), format!("Matched keyword '{}'", kw)));
+        }
+    }
+
+    let sbc_kws = [
+        "raspberry pi",
+        "orange pi",
+        "jetson",
+        "beaglebone",
+        "radxa",
+        "banana pi",
+        "rock pi",
+        "single board computer",
+        "sbc",
+    ];
+    let sbc_accessory_kws = [
+        "case",
+        "enclosure",
+        "heatsink",
+        "fan",
+        "cable",
+        "power supply",
+        "adapter",
+        "hat",
+        "camera",
+        "sensor",
     ];
     let mcu_primary_kws = [
-        "esp32", "rp2040", "pico", "stm32", "teensy",
-        "microcontroller", "dev board", "development board", "devkit",
-        "feather", "arduino uno", "arduino nano", "arduino mega",
+        "esp32",
+        "esp8266",
+        "rp2040",
+        "rp2350",
+        "raspberry pi pico",
+        "pico w",
+        "pico 2",
+        "stm32",
+        "teensy",
+        "atmega",
+        "attiny",
+        "microcontroller",
+        "dev board",
+        "development board",
+        "devkit",
+        "feather",
+        "seeed xiao",
+        "pro micro",
+        "arduino uno",
+        "arduino nano",
+        "arduino mega",
+        "blue pill",
+        "black pill",
     ];
-    let hardware_kws = [
-        "speaker", "loudspeaker", "buzzer", "push button", "rotary switch",
-        "toggle switch", "rocker switch", "tactile switch", "standoff",
-        "heatsink", "enclosure", "cooling fan",
-    ];
-    let connector_kws = [
-        "connector", "jst", "xt60", "xt30", "header", "socket",
-        "terminal", "crimp", "dupont", "pin header", "plug",
-    ];
-    let passive_kws = [
-        "resistor", "capacitor", "inductor", "mlcc", "diode", "mosfet",
-        "transistor", "led", "potentiometer", "crystal", "oscillator",
+    let peripheral_override_kws = [
+        "sensor",
+        "motor controller",
+        "motor driver",
+        "battery charger",
+        "bms",
+        "transceiver",
+        "lora",
+        "speaker",
+        "amplifier",
+        "dac",
+        "relay",
     ];
 
-    let sensor_match = find_matching_kw(&stripped, &sensor_module_kws)
-        .or_else(|| find_matching_kw(&lower, &sensor_module_kws));
-    let mcu_match = find_matching_kw(&stripped, &mcu_board_kws);
-    let mcu_primary = find_matching_kw(&stripped, &mcu_primary_kws);
-    let hardware_match = find_matching_kw(&stripped, &hardware_kws);
-
-    if let Some(kw) = mcu_match {
-        if sensor_match.is_none() || mcu_primary.is_some() {
-            let hit = mcu_primary.unwrap_or(kw);
+    if let Some(kw) = find_matching_kw(&stripped, &sbc_kws) {
+        if !stripped.contains("pico") && find_matching_kw(&stripped, &sbc_accessory_kws).is_none() {
             return Some((
-                "microcontrollers".to_string(),
-                format!("Matched MCU keyword '{}'", hit),
+                "single-board-computers".to_string(),
+                format!("Matched SBC keyword '{}'", kw),
             ));
         }
     }
 
-    if let Some(hw) = hardware_match {
-        let is_speaker = hw == "speaker" || hw == "loudspeaker";
-        let is_module_breakout = find_matching_kw(&stripped, &["sensor", "breakout", "dac", "adc"]).is_some();
-        if is_speaker || (!is_module_breakout && sensor_match.is_none()) {
-            return Some((
-                "hardware".to_string(),
-                format!("Matched hardware keyword '{}'", hw),
-            ));
+    if let Some(kw) = find_matching_kw(&stripped, &mcu_primary_kws) {
+        if find_matching_kw(&stripped, &peripheral_override_kws).is_none() {
+            return Some(("mcu".to_string(), format!("Matched MCU keyword '{}'", kw)));
         }
     }
 
-    if let Some(kw) = sensor_match {
+    let mid_rules: &[(&str, &[&str])] = &[
+        (
+            "audio-devices",
+            &[
+                "speaker",
+                "loudspeaker",
+                "buzzer",
+                "piezo",
+                "microphone",
+                "inmp441",
+                "max9814",
+                "pcm5102",
+                "pcm1808",
+                "max98357",
+                "pam8403",
+                "audio amplifier",
+                "audio amp",
+                "audio dac",
+                "i2s dac",
+                "headphone amp",
+                "digital amplifier",
+            ],
+        ),
+        (
+            "bms",
+            &[
+                "bms",
+                "battery management",
+                "tp4056",
+                "cn3791",
+                "battery charger",
+                "charging module",
+                "charge controller",
+                "lipo charger",
+                "lithium charger",
+                "18650 charger",
+                "protection board",
+                "balance board",
+            ],
+        ),
+        (
+            "batteries",
+            &[
+                "lipo battery",
+                "li-po",
+                "lithium battery",
+                "18650",
+                "lifepo4",
+                "cr2032",
+                "coin cell",
+                "battery pack",
+                "battery holder",
+                "aa battery",
+                "aaa battery",
+                "9v battery",
+            ],
+        ),
+        (
+            "motor-drivers",
+            &[
+                "motor controller",
+                "motor driver",
+                "bldc controller",
+                "bldc driver",
+                "stepper driver",
+                "tmc2209",
+                "tmc2208",
+                "a4988",
+                "drv8825",
+                "l298n",
+                "drv8833",
+                "tb6612",
+                "servo controller",
+                "pca9685",
+                "esc",
+            ],
+        ),
+        (
+            "motors",
+            &[
+                "stepper motor",
+                "nema 17",
+                "nema17",
+                "servo motor",
+                "sg90",
+                "mg996",
+                "bldc motor",
+                "brushless motor",
+                "dc motor",
+                "gear motor",
+                "vibration motor",
+            ],
+        ),
+        (
+            "fans",
+            &[
+                "cooling fan",
+                "blower fan",
+                "radial fan",
+                "pwm fan",
+                "5v fan",
+                "12v fan",
+                "24v fan",
+                "4010 fan",
+                "5015 fan",
+                "noctua",
+            ],
+        ),
+        (
+            "thermal-and-cooling",
+            &[
+                "heatsink",
+                "heat sink",
+                "thermal paste",
+                "thermal pad",
+                "peltier",
+                "tec1-",
+                "heat pipe",
+            ],
+        ),
+        (
+            "rf-and-wireless",
+            &[
+                "lora",
+                "llcc68",
+                "sx1262",
+                "sx1276",
+                "nrf24",
+                "rfid",
+                "nfc",
+                "pn532",
+                "rc522",
+                "transceiver",
+                "rf module",
+                "antenna",
+                "u.fl",
+                "sma pigtail",
+                "rtl-sdr",
+                "sdr",
+                "hc-05",
+                "hc-06",
+                "zigbee",
+                "cc1101",
+            ],
+        ),
+    ];
+
+    for (cat, kws) in mid_rules {
+        if let Some(kw) = find_matching_kw(&stripped, kws) {
+            return Some(((*cat).to_string(), format!("Matched keyword '{}'", kw)));
+        }
+    }
+
+    let sensor_kws = [
+        "sensor",
+        "bme280",
+        "bmp280",
+        "bme680",
+        "dht11",
+        "dht22",
+        "sht31",
+        "ds18b20",
+        "ina219",
+        "ina226",
+        "qmc5883",
+        "hmc5883",
+        "mpu6050",
+        "bno055",
+        "icm20948",
+        "gps",
+        "gnss",
+        "neo-6m",
+        "imu",
+        "compass",
+        "accelerometer",
+        "gyroscope",
+        "ultrasonic",
+        "hc-sr04",
+        "rcwl-",
+        "lidar",
+        "vl53l0x",
+        "load cell",
+        "hx711",
+        "thermistor",
+        "thermocouple",
+        "max31855",
+        "hall effect",
+        "photoresistor",
+    ];
+    if let Some(kw) =
+        find_matching_kw(&stripped, &sensor_kws).or_else(|| find_matching_kw(&lower, &sensor_kws))
+    {
         return Some((
-            "sensors-modules".to_string(),
-            format!("Matched sensor/module keyword '{}'", kw),
+            "sensors".to_string(),
+            format!("Matched sensor keyword '{}'", kw),
         ));
     }
 
-    if let Some(kw) = find_matching_kw(&stripped, &connector_kws) {
-        return Some((
-            "connectors".to_string(),
-            format!("Matched connector keyword '{}'", kw),
-        ));
+    let post_sensor_rules: &[(&str, &[&str])] = &[
+        (
+            "relays-and-switching",
+            &[
+                "solid state relay",
+                "ssr-",
+                "relay",
+                "optocoupler",
+                "mosfet switch",
+            ],
+        ),
+        (
+            "power-supplies",
+            &[
+                "power supply",
+                "wall adapter",
+                "ac-dc",
+                "ac/dc",
+                "mean well",
+                "din rail psu",
+                "gan charger",
+                "laptop charger",
+                "bench power",
+            ],
+        ),
+        (
+            "power-modules",
+            &[
+                "buck converter",
+                "boost converter",
+                "buck-boost",
+                "dc-dc",
+                "voltage regulator",
+                "lm2596",
+                "mt3608",
+                "mppt",
+                "solar charger",
+                "pd trigger",
+                "usb-c pd",
+                "step-down",
+                "step-up",
+            ],
+        ),
+        (
+            "mcu",
+            &[
+                "esp32",
+                "esp8266",
+                "rp2040",
+                "stm32",
+                "arduino",
+                "teensy",
+                "pico",
+                "atmega",
+                "attiny",
+                "microcontroller",
+                "mcu",
+                "dev board",
+                "development board",
+                "feather",
+                "devkit",
+            ],
+        ),
+        (
+            "leds",
+            &[
+                "ws2812",
+                "ws2812b",
+                "sk6812",
+                "neopixel",
+                "led strip",
+                "led ring",
+                "rgb led",
+                "cob led",
+                "led diode",
+                "smd led",
+                "led",
+            ],
+        ),
+        (
+            "input-devices",
+            &[
+                "rotary encoder",
+                "ec11",
+                "joystick",
+                "keypad",
+                "matrix keypad",
+                "touchpad",
+                "trackball",
+                "keyboard",
+                "mouse",
+                "midi controller",
+                "thumbstick",
+            ],
+        ),
+        (
+            "buttons",
+            &[
+                "push button",
+                "pushbutton",
+                "tactile switch",
+                "tact switch",
+                "momentary button",
+                "arcade button",
+                "keyswitch",
+                "keycap",
+                "cherry mx",
+                "kailh",
+            ],
+        ),
+        (
+            "switches",
+            &[
+                "toggle switch",
+                "rocker switch",
+                "slide switch",
+                "rotary switch",
+                "dip switch",
+                "limit switch",
+                "micro switch",
+                "microswitch",
+            ],
+        ),
+        (
+            "networking",
+            &[
+                "ethernet",
+                "poe splitter",
+                "poe injector",
+                "rj45",
+                "network switch",
+                "wifi adapter",
+                "wi-fi adapter",
+                "router",
+                "keystone",
+            ],
+        ),
+        (
+            "storage-and-memory",
+            &[
+                "microsd",
+                "micro sd",
+                "sd card",
+                "flash drive",
+                "nvme",
+                "ssd",
+                "emmc",
+                "sd module",
+                "tf card",
+                "ddr4",
+                "ddr5",
+            ],
+        ),
+        (
+            "computers",
+            &[
+                "laptop",
+                "desktop",
+                "mini pc",
+                "workstation",
+                "cyberdeck",
+                "tablet",
+                "thinkpad",
+                "chromebook",
+            ],
+        ),
+        (
+            "stand-alone-modules",
+            &[
+                "real time clock",
+                "rtc",
+                "ds1307",
+                "ds3231",
+                "multiplexer",
+                "tca9548",
+                "usb to ttl",
+                "usb-uart",
+                "ft232",
+                "ch340",
+                "cp2102",
+                "breakout",
+            ],
+        ),
+        (
+            "digital-parts",
+            &[
+                "shift register",
+                "74hc",
+                "74ls",
+                "cd40",
+                "level shifter",
+                "logic level",
+                "i2c expander",
+                "mcp23017",
+                "pcf8574",
+                "eeprom",
+                "logic ic",
+                "flip-flop",
+                "ads1115",
+                "adc",
+                "dac",
+            ],
+        ),
+        (
+            "analog-parts",
+            &[
+                "op-amp",
+                "opamp",
+                "lm358",
+                "tl072",
+                "ne5532",
+                "comparator",
+                "lm393",
+                "mosfet",
+                "transistor",
+                "bjt",
+                "diode",
+                "schottky",
+                "zener",
+                "1n4148",
+                "1n4007",
+                "2n2222",
+                "irfz44",
+                "ams1117",
+                "7805",
+                "lm317",
+                "voltage reference",
+                "tl431",
+                "555 timer",
+                "ne555",
+            ],
+        ),
+        (
+            "passives",
+            &[
+                "resistor",
+                "capacitor",
+                "inductor",
+                "mlcc",
+                "electrolytic",
+                "potentiometer",
+                "trimpot",
+                "trimmer",
+                "crystal",
+                "oscillator",
+                "fuse",
+                "ptc",
+                "ferrite",
+                "varistor",
+            ],
+        ),
+        (
+            "prototyping-and-pcbs",
+            &[
+                "breadboard",
+                "perfboard",
+                "protoboard",
+                "stripboard",
+                "copper clad",
+                "ic socket",
+                "pogo pin",
+                "pcb",
+            ],
+        ),
+        (
+            "soldering-supplies",
+            &[
+                "solder wire",
+                "rosin core",
+                "solder paste",
+                "flux",
+                "desoldering",
+                "solder wick",
+                "solder braid",
+                "soldering tip",
+                "t12 tip",
+                "ts100 tip",
+                "brass wool",
+                "solder mask",
+            ],
+        ),
+        (
+            "adhesives-and-consumables",
+            &[
+                "epoxy",
+                "super glue",
+                "cyanoacrylate",
+                "loctite",
+                "threadlocker",
+                "hot glue",
+                "kapton",
+                "vhb tape",
+                "electrical tape",
+                "heat shrink",
+                "zip tie",
+                "cable tie",
+                "isopropyl",
+                "lubricant",
+            ],
+        ),
+        (
+            "test-and-measurement",
+            &[
+                "multimeter",
+                "oscilloscope",
+                "logic analyzer",
+                "scope probe",
+                "test lead",
+                "alligator clip",
+                "banana plug",
+                "lcr meter",
+                "clamp meter",
+                "thermal camera",
+            ],
+        ),
+        (
+            "tools",
+            &[
+                "crimper",
+                "crimping tool",
+                "wire stripper",
+                "tweezers",
+                "screwdriver",
+                "hex key",
+                "allen",
+                "caliper",
+                "soldering iron",
+                "soldering station",
+                "hot air",
+                "flush cutter",
+                "pliers",
+                "wrench",
+                "helping hands",
+                "vise",
+            ],
+        ),
+        (
+            "wires",
+            &[
+                "silicone wire",
+                "hookup wire",
+                "hook-up wire",
+                "magnet wire",
+                "jumper wire",
+                "dupont wire",
+                "ribbon wire",
+                "ribbon cable",
+                "awg wire",
+                "stranded wire",
+                "solid core wire",
+            ],
+        ),
+        (
+            "cables",
+            &[
+                "usb cable",
+                "usb-c cable",
+                "type-c cable",
+                "micro usb cable",
+                "hdmi cable",
+                "ffc",
+                "fpc",
+                "flat flex",
+                "coax cable",
+                "audio cable",
+                "power cord",
+                "patch cable",
+                "cable",
+            ],
+        ),
+        (
+            "connectors",
+            &[
+                "connector",
+                "jst",
+                "xt60",
+                "xt30",
+                "xt90",
+                "anderson",
+                "pin header",
+                "header",
+                "socket",
+                "screw terminal",
+                "terminal",
+                "crimp",
+                "dupont",
+                "plug",
+                "jack",
+            ],
+        ),
+        (
+            "enclosures-and-cases",
+            &[
+                "enclosure",
+                "project box",
+                "junction box",
+                "pelican",
+                "hammond",
+                "aluminum extrusion",
+                "2020 extrusion",
+                "din rail case",
+                "rubber feet",
+            ],
+        ),
+        (
+            "mechanical-and-motion",
+            &[
+                "bearing",
+                "608zz",
+                "shaft",
+                "coupler",
+                "gear",
+                "spring",
+                "solenoid",
+                "pulley",
+                "wheel",
+                "hinge",
+                "linear rod",
+                "lead screw",
+                "linear actuator",
+            ],
+        ),
+        (
+            "hardware",
+            &[
+                "screw",
+                "nut",
+                "bolt",
+                "standoff",
+                "spacer",
+                "washer",
+                "bracket",
+                "heat-set insert",
+                "threaded insert",
+                "fastener",
+                "rivet",
+            ],
+        ),
+    ];
+
+    for (cat, kws) in post_sensor_rules {
+        if let Some(kw) = find_matching_kw(&stripped, kws) {
+            return Some(((*cat).to_string(), format!("Matched keyword '{}'", kw)));
+        }
     }
+
     if stripped.contains("usb-c")
         && !["charger", "charging", "module", "board"]
             .iter()
@@ -925,13 +1745,6 @@ fn classify_part_category_text_with_reason(text: &str) -> Option<(String, String
         return Some((
             "connectors".to_string(),
             "Matched connector keyword 'usb-c'".to_string(),
-        ));
-    }
-
-    if let Some(kw) = find_matching_kw(&stripped, &passive_kws) {
-        return Some((
-            "passives".to_string(),
-            format!("Matched passive component keyword '{}'", kw),
         ));
     }
 
@@ -1109,7 +1922,9 @@ pub fn extract_gallery_images(html: &str, base_url: &str) -> Vec<CandidateImage>
     }
 
     // 2. JSON-LD Product "image"
-    if let Ok(re_ld) = Regex::new(r#"(?is)<script[^>]*type\s*=\s*["']application/ld\+json["'][^>]*>(.*?)</script>"#) {
+    if let Ok(re_ld) = Regex::new(
+        r#"(?is)<script[^>]*type\s*=\s*["']application/ld\+json["'][^>]*>(.*?)</script>"#,
+    ) {
         for cap in re_ld.captures_iter(html) {
             if let Ok(val) = serde_json::from_str::<Value>(cap[1].trim()) {
                 collect_jsonld_images(&val, &mut candidates);
@@ -1128,8 +1943,12 @@ pub fn extract_gallery_images(html: &str, base_url: &str) -> Vec<CandidateImage>
     if let Ok(re_img) = Regex::new(r#"(?is)<img\b([^>]+)>"#) {
         for cap in re_img.captures_iter(html) {
             let attrs = &cap[1];
-            let src = capture_first(attrs, r#"(?is)(?:data-old-hires|data-src|src)\s*=\s*["']([^"']+)["']"#);
-            let alt = capture_first(attrs, r#"(?is)alt\s*=\s*["']([^"']*)["']"#).unwrap_or_default();
+            let src = capture_first(
+                attrs,
+                r#"(?is)(?:data-old-hires|data-src|src)\s*=\s*["']([^"']+)["']"#,
+            );
+            let alt =
+                capture_first(attrs, r#"(?is)alt\s*=\s*["']([^"']*)["']"#).unwrap_or_default();
             if let Some(raw_src) = src {
                 candidates.push((raw_src, alt));
             }
@@ -1165,9 +1984,20 @@ pub fn extract_gallery_images(html: &str, base_url: &str) -> Vec<CandidateImage>
             continue;
         }
         if [
-            "sprite", "favicon", "1x1", "pixel", "transparent", "blank.gif",
-            "play-button", "badge", "avatar", "spinner", "loading", "icon-",
-            "grey-pixel", "nav-sprite",
+            "sprite",
+            "favicon",
+            "1x1",
+            "pixel",
+            "transparent",
+            "blank.gif",
+            "play-button",
+            "badge",
+            "avatar",
+            "spinner",
+            "loading",
+            "icon-",
+            "grey-pixel",
+            "nav-sprite",
         ]
         .iter()
         .any(|bad| lower_u.contains(bad))
@@ -1176,19 +2006,30 @@ pub fn extract_gallery_images(html: &str, base_url: &str) -> Vec<CandidateImage>
         }
 
         // Deduplicate Amazon resize variants like /I/71abc._AC_SX679_.jpg -> /I/71abc
-        let dedup_key = if let Some(m) = capture_first(&abs_url, r"(?i)(/images/I/[A-Za-z0-9+_-]+)\.") {
-            m
-        } else {
-            abs_url.split('?').next().unwrap_or(&abs_url).to_string()
-        };
+        let dedup_key =
+            if let Some(m) = capture_first(&abs_url, r"(?i)(/images/I/[A-Za-z0-9+_-]+)\.") {
+                m
+            } else {
+                abs_url.split('?').next().unwrap_or(&abs_url).to_string()
+            };
         if !seen_keys.insert(dedup_key) {
             continue;
         }
 
         let combined_hint = format!("{} {}", lower_u, hint.to_ascii_lowercase());
         let likely_pinout = [
-            "pinout", "pin-out", "gpio", "diagram", "schematic", "dimension",
-            "layout", "wiring", "pin_map", "pinmap", "interface", "footprint",
+            "pinout",
+            "pin-out",
+            "gpio",
+            "diagram",
+            "schematic",
+            "dimension",
+            "layout",
+            "wiring",
+            "pin_map",
+            "pinmap",
+            "interface",
+            "footprint",
         ]
         .iter()
         .any(|kw| combined_hint.contains(kw));
@@ -1259,7 +2100,10 @@ pub async fn fetch_proxy_image_bytes(raw_url: &str) -> Result<(Vec<u8>, &'static
         .build()?;
     let resp = client.get(&clean_url).send().await?;
     if !resp.status().is_success() {
-        return Err(anyhow!("Image fetch returned HTTP {}", resp.status().as_u16()));
+        return Err(anyhow!(
+            "Image fetch returned HTTP {}",
+            resp.status().as_u16()
+        ));
     }
     let bytes = resp.bytes().await?;
     if bytes.len() > 10 * 1024 * 1024 {
@@ -1277,7 +2121,12 @@ pub async fn fetch_proxy_image_bytes(raw_url: &str) -> Result<(Vec<u8>, &'static
     Ok((bytes.to_vec(), mime))
 }
 
-pub async fn download_and_save_image(raw_url: &str, sku: &str, kind: &str, data_dir: &Path) -> Result<String> {
+pub async fn download_and_save_image(
+    raw_url: &str,
+    sku: &str,
+    kind: &str,
+    data_dir: &Path,
+) -> Result<String> {
     let (bytes, _) = fetch_proxy_image_bytes(raw_url).await?;
     save_uploaded_image(&bytes, sku, kind, data_dir)
 }
@@ -1286,29 +2135,44 @@ pub fn save_uploaded_image(bytes: &[u8], sku: &str, kind: &str, data_dir: &Path)
     if bytes.is_empty() || bytes.len() > 10 * 1024 * 1024 {
         return Err(anyhow!("Image must be between 1 byte and 10 MB"));
     }
-    let fmt = image::guess_format(bytes)
-        .map_err(|_| anyhow!("Unsupported or invalid image format"))?;
+    let fmt =
+        image::guess_format(bytes).map_err(|_| anyhow!("Unsupported or invalid image format"))?;
     let ext = match fmt {
         image::ImageFormat::Png => "png",
         image::ImageFormat::Jpeg => "jpg",
         image::ImageFormat::WebP => "webp",
         image::ImageFormat::Gif => "gif",
-        _ => return Err(anyhow!("Only PNG, JPEG, WebP, and GIF images are supported")),
+        _ => {
+            return Err(anyhow!(
+                "Only PNG, JPEG, WebP, and GIF images are supported"
+            ))
+        }
     };
     let safe_sku: String = sku
         .trim()
         .to_uppercase()
         .chars()
-        .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' })
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                c
+            } else {
+                '_'
+            }
+        })
         .collect();
-    let safe_kind = if kind.eq_ignore_ascii_case("pinout") { "pinout" } else { "part" };
+    let safe_kind = if kind.eq_ignore_ascii_case("pinout") {
+        "pinout"
+    } else {
+        "part"
+    };
     let filename = format!("{}_{}.{}", safe_sku, safe_kind, ext);
     let images_dir = data_dir.join("images");
     fs::create_dir_all(&images_dir)?;
     // Remove older extensions for the same sku+kind
     for old_ext in ["png", "jpg", "webp", "gif"] {
         if old_ext != ext {
-            let _ = fs::remove_file(images_dir.join(format!("{}_{}.{}", safe_sku, safe_kind, old_ext)));
+            let _ =
+                fs::remove_file(images_dir.join(format!("{}_{}.{}", safe_sku, safe_kind, old_ext)));
         }
     }
     fs::write(images_dir.join(&filename), bytes)?;
@@ -1349,7 +2213,7 @@ mod tests {
         finalize_draft(&mut draft, &db).unwrap();
 
         assert_eq!(draft.url, "https://www.amazon.com/dp/B0CKXJLP4B");
-        assert_eq!(draft.category, "microcontrollers");
+        assert_eq!(draft.category, "mcu");
         assert_eq!(draft.suggested_sku, "MCU-001");
         assert_eq!(draft.pack_qty, 3);
         assert_eq!(draft.total_price, 18.99);
@@ -1384,12 +2248,14 @@ mod tests {
         finalize_draft(&mut draft, &db).unwrap();
 
         assert_eq!(draft.supplier_name, "Adafruit");
-        assert_eq!(draft.category, "sensors-modules");
+        assert_eq!(draft.category, "sensors");
         assert_eq!(draft.suggested_sku, "SEN-001");
         assert_eq!(draft.mpn, "ADA-2652");
         assert_eq!(draft.unit_cost, 14.95);
         assert_eq!(draft.package, "Module");
-        assert!(draft.description.contains("Precision environmental sensor module with STEMMA QT"));
+        assert!(draft
+            .description
+            .contains("Precision environmental sensor module with STEMMA QT"));
     }
 
     #[test]
@@ -1414,22 +2280,34 @@ mod tests {
         enrich_draft_from_html(&mut draft, html);
         finalize_draft(&mut draft, &db).unwrap();
 
-        assert!(draft.description.contains("- 16MB Flash and 8MB OPI PSRAM onboard"));
-        assert!(draft.description.contains("- Dual USB-C ports with native USB-OTG and CH343P UART"));
-        assert!(draft.description.contains("Compact WiFi + BLE 5.0 IoT development board."));
+        assert!(draft
+            .description
+            .contains("- 16MB Flash and 8MB OPI PSRAM onboard"));
+        assert!(draft
+            .description
+            .contains("- Dual USB-C ports with native USB-OTG and CH343P UART"));
+        assert!(draft
+            .description
+            .contains("Compact WiFi + BLE 5.0 IoT development board."));
         assert!(!draft.description.contains("Make sure this fits"));
         assert!(!draft.description.contains("See more product details"));
     }
 
     #[test]
     fn detects_lcsc_sku_and_antibot_gracefully() {
-        let draft = base_draft_from_url("https://www.lcsc.com/product-detail/C123456.html", "www.lcsc.com");
+        let draft = base_draft_from_url(
+            "https://www.lcsc.com/product-detail/C123456.html",
+            "www.lcsc.com",
+        );
         assert_eq!(draft.supplier_name, "LCSC");
         assert_eq!(draft.supplier_sku, "C123456");
 
         let captcha_html = "<html><title>Robot Check</title><form action='/errors/validateCaptcha'>Type the characters you see in this image</form></html>";
         assert!(is_antibot_or_captcha(200, captcha_html));
-        assert!(is_antibot_or_captcha(403, "<html><body>Just a moment...</body></html>"));
+        assert!(is_antibot_or_captcha(
+            403,
+            "<html><body>Just a moment...</body></html>"
+        ));
 
         let amz_soft_shell = r#"<!DOCTYPE html><html class="a-no-js" lang="en-us"><head><meta charset="utf-8"></head><body></body></html>"#;
         assert!(is_antibot_or_captcha(200, amz_soft_shell));
@@ -1464,7 +2342,8 @@ mod tests {
               <div id="feature-bullets"><ul><li><span class="a-list-item">Compatible with HC-SR04 with 2.2mA ultra-low current</span></li></ul></div>
             </body></html>
         "#;
-        let ok = parse_product_html("https://www.amazon.com/dp/B0CB3YCFYY", product_html, &db).unwrap();
+        let ok =
+            parse_product_html("https://www.amazon.com/dp/B0CB3YCFYY", product_html, &db).unwrap();
         assert!(ok.fetched);
         assert!(!ok.blocked);
         assert_eq!(ok.supplier_sku, "B0CB3YCFYY");
@@ -1489,10 +2368,11 @@ mod tests {
         let url = "https://www.amazon.com/dp/B0HLRP6LM3";
         let mut draft = base_draft_from_url(url, "www.amazon.com");
         draft.name = "WCDZSU 2PCS BME280 3.3V Temperature Humidity Pressure Sensor Module for Arduino Raspberry Pi".to_string();
-        draft.description = "Compatible with Arduino and ESP32 microcontrollers via I2C or SPI.".to_string();
+        draft.description =
+            "Compatible with Arduino and ESP32 microcontrollers via I2C or SPI.".to_string();
         finalize_draft(&mut draft, &db).unwrap();
 
-        assert_eq!(draft.category, "sensors-modules");
+        assert_eq!(draft.category, "sensors");
         assert_eq!(draft.suggested_sku, "SEN-001");
     }
 
@@ -1503,48 +2383,117 @@ mod tests {
                 "Ultra-mini USB Type C 3.7V Lithium Battery Charger",
                 "4.2V Charging Module with Protection",
                 ""
-            ).0,
-            "sensors-modules"
+            )
+            .0,
+            "bms"
         );
         assert_eq!(
             classify_part_category_with_reason(
                 "Semtech LLCC68 LORA UART Serial Transceiver Module",
                 "915MHz AT Command 22 dBm",
                 ""
-            ).0,
-            "sensors-modules"
+            )
+            .0,
+            "rf-and-wireless"
         );
         assert_eq!(
             classify_part_category_with_reason(
                 "HiLetgo 3D Printer Reprap Smart Controller 12864 LCD",
                 "Display with Smart Controller Board",
                 ""
-            ).0,
-            "sensors-modules"
+            )
+            .0,
+            "displays"
         );
         assert_eq!(
             classify_part_category_with_reason(
                 "PCM5102 I2S IIS Lossless Digital Audio DAC Decoder Module",
                 "Stereo DAC Digital-to-Analog",
                 ""
-            ).0,
-            "sensors-modules"
+            )
+            .0,
+            "audio-devices"
         );
         assert_eq!(
             classify_part_category_with_reason(
                 "1.96inch/50mm 5W 4 Ohm Audio Stereo Speaker Round",
                 "Loudspeaker with 2PCS 3Wx2 DC 5V Digital Amplifier",
                 ""
-            ).0,
-            "hardware"
+            )
+            .0,
+            "audio-devices"
         );
         assert_eq!(
             classify_part_category_with_reason(
                 "RP2040 4MB Dual Core Board",
                 "with Type-C USB 264KB SRAM for Raspberry Pi",
                 ""
-            ).0,
-            "microcontrollers"
+            )
+            .0,
+            "mcu"
+        );
+        assert_eq!(
+            classify_part_category_with_reason(
+                "DC 6-60V 400W BLDC Brushless Motor Controller",
+                "PWM Hall Motor Driver",
+                ""
+            )
+            .0,
+            "motor-drivers"
+        );
+        assert_eq!(
+            classify_part_category_with_reason(
+                "Raspberry Pi 4 Model B",
+                "4GB RAM Quad-Core ARM",
+                ""
+            )
+            .0,
+            "single-board-computers"
+        );
+        assert_eq!(
+            classify_part_category_with_reason(
+                "E3D V6 Brass Nozzle 0.4mm",
+                "M6 Thread 1.75mm Hotend",
+                ""
+            )
+            .0,
+            "3d-printer-parts"
+        );
+        assert_eq!(
+            classify_part_category_with_reason(
+                "M3 Brass Standoffs Screws Nuts Kit",
+                "300pcs Assortment",
+                ""
+            )
+            .0,
+            "hardware"
+        );
+        assert_eq!(
+            classify_part_category_with_reason(
+                "WS2812B Addressable LED Strip 5M",
+                "5V RGB NeoPixel",
+                ""
+            )
+            .0,
+            "leds"
+        );
+        assert_eq!(
+            classify_part_category_with_reason(
+                "MakerFocus 3.7V 2000mAh LiPo Battery",
+                "JST-PH 2.0 Rechargeable",
+                ""
+            )
+            .0,
+            "batteries"
+        );
+        assert_eq!(
+            classify_part_category_with_reason(
+                "LM2596 DC-DC Buck Converter Step-Down",
+                "Adjustable Voltage Regulator Module",
+                ""
+            )
+            .0,
+            "power-modules"
         );
     }
 }

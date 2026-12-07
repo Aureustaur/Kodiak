@@ -71,7 +71,10 @@ pub fn handle_request(msg: &Value, cfg: &AppConfig, db: &Database) -> Option<Val
         })),
         "tools/call" => {
             let tname = params.get("name").and_then(|v| v.as_str()).unwrap_or("");
-            let args = params.get("arguments").cloned().unwrap_or_else(|| json!({}));
+            let args = params
+                .get("arguments")
+                .cloned()
+                .unwrap_or_else(|| json!({}));
             let res = match dispatch_tool(tname, &args, cfg, db) {
                 Ok(val) => json!({
                     "content": [{ "type": "text", "text": serde_json::to_string_pretty(&val).unwrap_or_default() }]
@@ -100,9 +103,14 @@ fn dispatch_tool(name: &str, args: &Value, cfg: &AppConfig, db: &Database) -> Re
             let cat = args.get("category").and_then(|v| v.as_str());
             let loc = args.get("location").and_then(|v| v.as_str());
             let sup = args.get("supplier").and_then(|v| v.as_str());
-            let low = args.get("low_stock_only").and_then(|v| v.as_bool()).unwrap_or(false);
+            let low = args
+                .get("low_stock_only")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
             let sort = args.get("sort").and_then(|v| v.as_str());
-            Ok(serde_json::to_value(db.list_parts_sorted(q, cat, loc, sup, low, sort)?)?)
+            Ok(serde_json::to_value(
+                db.list_parts_sorted(q, cat, loc, sup, low, sort)?,
+            )?)
         }
         "get_part" => {
             let sku = req_str(args, "sku")?;
@@ -119,21 +127,55 @@ fn dispatch_tool(name: &str, args: &Value, cfg: &AppConfig, db: &Database) -> Re
         }
         "adjust_stock" => {
             let sku = req_str(args, "sku")?;
-            let delta = args.get("delta").and_then(|v| v.as_i64()).ok_or_else(|| anyhow!("delta is required"))?;
-            let reason = args.get("reason").and_then(|v| v.as_str()).unwrap_or("adjust").to_string();
-            let note = args.get("note").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let delta = args
+                .get("delta")
+                .and_then(|v| v.as_i64())
+                .ok_or_else(|| anyhow!("delta is required"))?;
+            let reason = args
+                .get("reason")
+                .and_then(|v| v.as_str())
+                .unwrap_or("adjust")
+                .to_string();
+            let note = args
+                .get("note")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
             let unit_cost = args.get("unit_cost").and_then(|v| v.as_f64());
             let supplier_id = args.get("supplier_id").and_then(|v| v.as_i64());
-            let project_slug = args.get("project_slug").and_then(|v| v.as_str()).map(|s| s.to_string());
-            let part = db.adjust_stock(sku, &AdjustStockReq { delta, reason, note, unit_cost, supplier_id, project_slug })?;
+            let project_slug = args
+                .get("project_slug")
+                .and_then(|v| v.as_str())
+                .map(|s| s.to_string());
+            let part = db.adjust_stock(
+                sku,
+                &AdjustStockReq {
+                    delta,
+                    reason,
+                    note,
+                    unit_cost,
+                    supplier_id,
+                    project_slug,
+                },
+            )?;
             let _ = export::sync_all(db, cfg);
             Ok(serde_json::to_value(part)?)
         }
         "move_part" => {
             let sku = req_str(args, "sku")?;
             let location_code = req_str(args, "location_code")?.to_string();
-            let note = args.get("note").and_then(|v| v.as_str()).unwrap_or("").to_string();
-            let part = db.move_part(sku, &MovePartReq { location_code, note })?;
+            let note = args
+                .get("note")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            let part = db.move_part(
+                sku,
+                &MovePartReq {
+                    location_code,
+                    note,
+                },
+            )?;
             let _ = export::sync_all(db, cfg);
             Ok(serde_json::to_value(part)?)
         }
@@ -162,7 +204,11 @@ fn dispatch_tool(name: &str, args: &Value, cfg: &AppConfig, db: &Database) -> Re
         "get_reorder_list" => Ok(serde_json::to_value(db.compute_reorder_list()?)?),
         "read_project" => {
             let name = req_str(args, "name")?;
-            let slug = if name.ends_with(".md") { name.to_string() } else { format!("{}.md", name) };
+            let slug = if name.ends_with(".md") {
+                name.to_string()
+            } else {
+                format!("{}.md", name)
+            };
             let target = cfg.projects_dir.join(&slug);
             let canonical_proj = fs::canonicalize(&cfg.projects_dir)?;
             let canonical_target = fs::canonicalize(&target)?;
@@ -187,34 +233,61 @@ fn dispatch_tool(name: &str, args: &Value, cfg: &AppConfig, db: &Database) -> Re
         "deduct_bom" => {
             let slug = req_str(args, "project_name")?;
             let mult = args.get("multiplier").and_then(|v| v.as_i64()).unwrap_or(1);
-            let note = args.get("note").and_then(|v| v.as_str()).unwrap_or("").to_string();
-            let bom = db.deduct_bom(slug, &DeductBomReq { multiplier: mult, note })?;
+            let note = args
+                .get("note")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            let bom = db.deduct_bom(
+                slug,
+                &DeductBomReq {
+                    multiplier: mult,
+                    note,
+                },
+            )?;
             let _ = export::sync_all(db, cfg);
             Ok(serde_json::to_value(bom)?)
         }
         "generate_label" => {
             let kind = args.get("kind").and_then(|v| v.as_str()).unwrap_or("part");
             let id = req_str(args, "id")?;
-            let barcode = BarcodeStyle::from_str(args.get("barcode").and_then(|v| v.as_str()).unwrap_or("combo"));
+            let barcode = BarcodeStyle::from_str(
+                args.get("barcode")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("combo"),
+            );
             let w_mm = args.get("w_mm").and_then(|v| v.as_f64());
             let h_mm = args.get("h_mm").and_then(|v| v.as_f64());
             let w_in = args.get("w_in").and_then(|v| v.as_f64());
             let h_in = args.get("h_in").and_then(|v| v.as_f64());
             let preset = LabelPreset::from_dimensions(
-                Some(args.get("preset").and_then(|v| v.as_str()).unwrap_or(&cfg.default_label_preset)),
+                Some(
+                    args.get("preset")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or(&cfg.default_label_preset),
+                ),
                 w_mm,
                 h_mm,
                 w_in,
                 h_in,
             );
-            let fmt = args.get("format").and_then(|v| v.as_str()).unwrap_or("pdf").to_ascii_lowercase();
+            let fmt = args
+                .get("format")
+                .and_then(|v| v.as_str())
+                .unwrap_or("pdf")
+                .to_ascii_lowercase();
 
-            let spec = if kind.eq_ignore_ascii_case("bin") || kind.eq_ignore_ascii_case("location") {
-                let loc = db.get_location(id)?.ok_or_else(|| anyhow!("Location not found: {}", id))?;
+            let spec = if kind.eq_ignore_ascii_case("bin") || kind.eq_ignore_ascii_case("location")
+            {
+                let loc = db
+                    .get_location(id)?
+                    .ok_or_else(|| anyhow!("Location not found: {}", id))?;
                 let parts = db.list_parts(None, None, Some(&loc.location.code), None, false)?;
                 build_bin_label(&loc, &parts, preset, barcode)?
             } else {
-                let part = db.get_part(id)?.ok_or_else(|| anyhow!("SKU not found: {}", id))?;
+                let part = db
+                    .get_part(id)?
+                    .ok_or_else(|| anyhow!("SKU not found: {}", id))?;
                 build_part_label(&part, preset, barcode)?
             };
 
@@ -233,7 +306,10 @@ fn dispatch_tool(name: &str, args: &Value, cfg: &AppConfig, db: &Database) -> Re
             if ext == "svg" {
                 fs::write(&out_path, render_label_svg(&spec))?;
             } else if ext == "png" {
-                fs::write(&out_path, phomemo::render_label_png(&spec, phomemo::PHOMEMO_DPI)?)?;
+                fs::write(
+                    &out_path,
+                    phomemo::render_label_png(&spec, phomemo::PHOMEMO_DPI)?,
+                )?;
             } else if ext == "phomemo" {
                 let luma = phomemo::rasterize_label_spec_to_luma(&spec, phomemo::PHOMEMO_DPI);
                 let pkt = phomemo::encode_m110_packet(&luma, 10, "gap", 1);
@@ -286,7 +362,7 @@ fn tool_definitions() -> Vec<Value> {
         json!({"name":"read_project","description":"Read a project Markdown page and BOM","inputSchema":{"type":"object","required":["name"],"properties":{"name":{"type":"string"}}}}),
         json!({"name":"check_bom","description":"Check inventory availability, bin locations, and cost rollup for a project BOM","inputSchema":{"type":"object","required":["project_name"],"properties":{"project_name":{"type":"string"}}}}),
         json!({"name":"deduct_bom","description":"Atomically deduct all parts for a project BOM build","inputSchema":{"type":"object","required":["project_name"],"properties":{"project_name":{"type":"string"},"multiplier":{"type":"integer"},"note":{"type":"string"}}}}),
-        json!({"name":"generate_label","description":"Generate a thermal SVG, vector PDF, 203-DPI PNG, or raw Phomemo M110 ESC/POS file for a part or bin (supports presets or custom w_mm/h_mm or w_in/h_in)","inputSchema":{"type":"object","required":["kind","id"],"properties":{"kind":{"type":"string","enum":["part","bin"]},"id":{"type":"string"},"barcode":{"type":"string","enum":["combo","code128","qr"]},"preset":{"type":"string","enum":["2x1","2.25x1.25","ql62x29","ql62x42","m110_40x30","m110_50x30","m110_40x20","m110_30x20","m110_50x80"]},"w_mm":{"type":"number"},"h_mm":{"type":"number"},"w_in":{"type":"number"},"h_in":{"type":"number"},"format":{"type":"string","enum":["pdf","svg","png","phomemo"]}}}}),
+        json!({"name":"generate_label","description":"Generate a thermal SVG, vector PDF, 203-DPI PNG, or raw Phomemo M110 ESC/POS file for a part or bin (supports presets or custom w_mm/h_mm or w_in/h_in)","inputSchema":{"type":"object","required":["kind","id"],"properties":{"kind":{"type":"string","enum":["part","bin"]},"id":{"type":"string"},"barcode":{"type":"string","enum":["combo","code128","qr","text","barcode_only"]},"preset":{"type":"string","enum":["2x1","2.25x1.25","ql62x29","ql62x42","m110_40x30","m110_50x30","m110_40x20","m110_30x20","m110_50x80"]},"w_mm":{"type":"number"},"h_mm":{"type":"number"},"w_in":{"type":"number"},"h_in":{"type":"number"},"format":{"type":"string","enum":["pdf","svg","png","phomemo"]}}}}),
         json!({"name":"decode_barcode","description":"Decode 1D/2D barcodes from an image file and resolve matching part or bin","inputSchema":{"type":"object","required":["image_path"],"properties":{"image_path":{"type":"string"}}}}),
         json!({"name":"fetch_product_url","description":"Fetch and extract part name, spec, description, price, supplier, SKU, and gallery/pinout image metadata from an Amazon/Adafruit/SparkFun/LCSC/DigiKey or general product URL","inputSchema":{"type":"object","required":["url"],"properties":{"url":{"type":"string"}}}}),
     ]

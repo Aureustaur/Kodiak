@@ -66,7 +66,11 @@ fn export_markdown_targets(db: &Database, cfg: &AppConfig, include_docs: bool) -
         for p in items {
             let loc = p.location_code.as_deref().unwrap_or("-");
             let sup = p.primary_supplier_name.as_deref().unwrap_or("-");
-            let mpn = if p.mpn.is_empty() { "-" } else { p.mpn.as_str() };
+            let mpn = if p.mpn.is_empty() {
+                "-"
+            } else {
+                p.mpn.as_str()
+            };
             let link = if p.product_url.is_empty() {
                 "-".to_string()
             } else {
@@ -112,6 +116,41 @@ fn export_markdown_targets(db: &Database, cfg: &AppConfig, include_docs: bool) -
         }
     }
 
+    if include_docs {
+        for &cat in crate::db::DEFAULT_CATEGORY_SLUGS {
+            if by_cat.contains_key(cat) {
+                continue;
+            }
+            let title = title_case_slug(cat);
+            let empty_md = format!(
+                "---\ncategory: {cat}\nschema_version: 2\n---\n# {title}\n\n\
+                 No parts in **{title}** yet. Use **+ Add Part** above or open [Live Inventory & Barcodes](../inventory-hub.md) to add your first item.\n"
+            );
+            write_if_changed(&docs_inv.join(format!("{cat}.md")), &empty_md)?;
+        }
+
+        if let Ok(entries) = fs::read_dir(&docs_inv) {
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if path.extension().and_then(|s| s.to_str()) != Some("md") {
+                    continue;
+                }
+                let fname = match path.file_name().and_then(|s| s.to_str()) {
+                    Some(n) => n,
+                    None => continue,
+                };
+                if matches!(fname, "locations.md" | "suppliers.md" | "valuation.md") {
+                    continue;
+                }
+                let stem = fname.trim_end_matches(".md");
+                if !by_cat.contains_key(stem) && !crate::db::DEFAULT_CATEGORY_SLUGS.contains(&stem)
+                {
+                    let _ = fs::remove_file(&path);
+                }
+            }
+        }
+    }
+
     // 2. locations.md
     let mut loc_md = String::from(
         "---\ntitle: Locations & Bins\n---\n# Locations & Bins\n\n\
@@ -123,9 +162,21 @@ fn export_markdown_targets(db: &Database, cfg: &AppConfig, include_docs: bool) -
             "| `{}` | {} | {} | {} | {} | `{}` | {} | {} | ${:.2} |\n",
             esc_cell(&l.location.code),
             esc_cell(&l.location.name),
-            esc_cell(if l.location.area.is_empty() { "-" } else { &l.location.area }),
-            esc_cell(if l.location.rack.is_empty() { "-" } else { &l.location.rack }),
-            esc_cell(if l.location.drawer.is_empty() { "-" } else { &l.location.drawer }),
+            esc_cell(if l.location.area.is_empty() {
+                "-"
+            } else {
+                &l.location.area
+            }),
+            esc_cell(if l.location.rack.is_empty() {
+                "-"
+            } else {
+                &l.location.rack
+            }),
+            esc_cell(if l.location.drawer.is_empty() {
+                "-"
+            } else {
+                &l.location.drawer
+            }),
             esc_cell(&l.location.barcode_value),
             l.part_count,
             l.total_qty,
@@ -156,7 +207,11 @@ fn export_markdown_targets(db: &Database, cfg: &AppConfig, include_docs: bool) -
             s.part_count,
             s.total_value,
             web,
-            esc_cell(if s.supplier.shipping_notes.is_empty() { "-" } else { &s.supplier.shipping_notes }),
+            esc_cell(if s.supplier.shipping_notes.is_empty() {
+                "-"
+            } else {
+                &s.supplier.shipping_notes
+            }),
         ));
     }
     for dir in &targets {
@@ -212,7 +267,11 @@ fn export_markdown_targets(db: &Database, cfg: &AppConfig, include_docs: bool) -
                     item.unit_cost,
                     item.est_order_cost,
                     esc_cell(&item.location_code),
-                    esc_cell(if item.supplier_sku.is_empty() { "-" } else { &item.supplier_sku }),
+                    esc_cell(if item.supplier_sku.is_empty() {
+                        "-"
+                    } else {
+                        &item.supplier_sku
+                    }),
                     esc_cell(if item.mpn.is_empty() { "-" } else { &item.mpn }),
                 ));
             }
@@ -259,17 +318,7 @@ fn esc_cell(s: &str) -> String {
 }
 
 fn title_case_slug(s: &str) -> String {
-    s.split(['-', '_'])
-        .filter(|p| !p.is_empty())
-        .map(|p| {
-            let mut chars = p.chars();
-            match chars.next() {
-                None => String::new(),
-                Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
-            }
-        })
-        .collect::<Vec<_>>()
-        .join(" ")
+    crate::db::category_display_name(s)
 }
 
 pub fn build_combined_markdown(db: &Database, parts: &[Part], filtered: bool) -> Result<String> {
@@ -319,20 +368,36 @@ pub fn build_combined_markdown(db: &Database, parts: &[Part], filtered: bool) ->
                  | --- | ---- | ---------- | ------- | --- | --- | --------- | ----- | -------- | -------- | --- | ------------ | -------- | ---- |\n"
             ));
             for p in items {
-                let loc = p.location_code.as_deref().filter(|s| !s.is_empty()).unwrap_or("-");
+                let loc = p
+                    .location_code
+                    .as_deref()
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or("-");
                 let sup = p
                     .primary_supplier_name
                     .as_deref()
                     .filter(|s| !s.is_empty())
                     .unwrap_or("-");
-                let mpn = if p.mpn.trim().is_empty() { "-" } else { p.mpn.as_str() };
+                let mpn = if p.mpn.trim().is_empty() {
+                    "-"
+                } else {
+                    p.mpn.as_str()
+                };
                 let ssku = if p.supplier_sku.trim().is_empty() {
                     "-"
                 } else {
                     p.supplier_sku.as_str()
                 };
-                let spec = if p.spec.trim().is_empty() { "-" } else { p.spec.as_str() };
-                let pkg = if p.package.trim().is_empty() { "-" } else { p.package.as_str() };
+                let spec = if p.spec.trim().is_empty() {
+                    "-"
+                } else {
+                    p.spec.as_str()
+                };
+                let pkg = if p.package.trim().is_empty() {
+                    "-"
+                } else {
+                    p.package.as_str()
+                };
                 let tags = if p.projects_tags.trim().is_empty() {
                     "-"
                 } else {
@@ -412,9 +477,21 @@ pub fn build_combined_markdown(db: &Database, parts: &[Part], filtered: bool) ->
                     "| `{}` | {} | {} | {} | {} | `{}` | {} | {} | ${:.2} |\n",
                     esc_cell(&l.location.code),
                     esc_cell(&l.location.name),
-                    esc_cell(if l.location.area.is_empty() { "-" } else { &l.location.area }),
-                    esc_cell(if l.location.rack.is_empty() { "-" } else { &l.location.rack }),
-                    esc_cell(if l.location.drawer.is_empty() { "-" } else { &l.location.drawer }),
+                    esc_cell(if l.location.area.is_empty() {
+                        "-"
+                    } else {
+                        &l.location.area
+                    }),
+                    esc_cell(if l.location.rack.is_empty() {
+                        "-"
+                    } else {
+                        &l.location.rack
+                    }),
+                    esc_cell(if l.location.drawer.is_empty() {
+                        "-"
+                    } else {
+                        &l.location.drawer
+                    }),
                     esc_cell(&l.location.barcode_value),
                     l.part_count,
                     l.total_qty,
@@ -476,7 +553,11 @@ pub fn build_combined_markdown(db: &Database, parts: &[Part], filtered: bool) ->
                         item.unit_cost,
                         item.est_order_cost,
                         esc_cell(&item.location_code),
-                        esc_cell(if item.supplier_sku.is_empty() { "-" } else { &item.supplier_sku }),
+                        esc_cell(if item.supplier_sku.is_empty() {
+                            "-"
+                        } else {
+                            &item.supplier_sku
+                        }),
                         esc_cell(if item.mpn.is_empty() { "-" } else { &item.mpn }),
                     ));
                 }
@@ -508,8 +589,16 @@ pub fn build_combined_markdown(db: &Database, parts: &[Part], filtered: bool) ->
                         item.need,
                         item.have,
                         item.shortage,
-                        esc_cell(if item.location_code.is_empty() { "-" } else { &item.location_code }),
-                        esc_cell(if item.notes.is_empty() { "-" } else { &item.notes }),
+                        esc_cell(if item.location_code.is_empty() {
+                            "-"
+                        } else {
+                            &item.location_code
+                        }),
+                        esc_cell(if item.notes.is_empty() {
+                            "-"
+                        } else {
+                            &item.notes
+                        }),
                     ));
                 }
                 md.push('\n');
@@ -654,7 +743,9 @@ mod tests {
         assert!(full_md.contains("### Microcontrollers"));
         assert!(full_md.contains("| MCU-001 | ESP32-S3 DevKit, Rev \"B\" |"));
         assert!(full_md.contains("#### Details & Notes"));
-        assert!(full_md.contains("Dual-core MCU board | Notes: Line 1 Line 2 | Datasheet: https://example.com/esp32.pdf"));
+        assert!(full_md.contains(
+            "Dual-core MCU board | Notes: Line 1 Line 2 | Datasheet: https://example.com/esp32.pdf"
+        ));
         assert!(full_md.contains("## Storage Locations & Bins"));
         assert!(full_md.contains("`BIN-A1`"));
         assert!(full_md.contains("## Suppliers & Vendors"));

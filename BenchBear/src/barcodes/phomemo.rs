@@ -22,12 +22,7 @@ pub fn validate_thermal_device_path(raw: &str) -> Result<PathBuf> {
     if trimmed.is_empty() {
         return Err(anyhow!("Device path cannot be empty"));
     }
-    let linux_prefixes = [
-        "/dev/usb/lp",
-        "/dev/rfcomm",
-        "/dev/ttyACM",
-        "/dev/ttyUSB",
-    ];
+    let linux_prefixes = ["/dev/usb/lp", "/dev/rfcomm", "/dev/ttyACM", "/dev/ttyUSB"];
     for prefix in linux_prefixes {
         if let Some(suffix) = trimmed.strip_prefix(prefix) {
             if !suffix.is_empty() && suffix.chars().all(|c| c.is_ascii_digit()) {
@@ -94,7 +89,12 @@ pub fn list_thermal_devices() -> Vec<ThermalDeviceInfo> {
     #[cfg(target_os = "linux")]
     {
         scan_dir("/dev/usb", "lp", "USB Printer Class", &mut devices);
-        scan_dir("/dev", "rfcomm", "Bluetooth SPP (/dev/rfcomm*)", &mut devices);
+        scan_dir(
+            "/dev",
+            "rfcomm",
+            "Bluetooth SPP (/dev/rfcomm*)",
+            &mut devices,
+        );
         scan_dir("/dev", "ttyACM", "USB Serial ACM", &mut devices);
         scan_dir("/dev", "ttyUSB", "USB Serial", &mut devices);
     }
@@ -107,9 +107,17 @@ pub fn list_thermal_devices() -> Vec<ThermalDeviceInfo> {
                 if let Some(name) = entry.file_name().to_str() {
                     if name.starts_with("cu.") {
                         let lower = name.to_ascii_lowercase();
-                        if ["usbmodem", "usbserial", "phomemo", "m110", "m120", "m200", "m220"]
-                            .iter()
-                            .any(|k| lower.contains(k))
+                        if [
+                            "usbmodem",
+                            "usbserial",
+                            "phomemo",
+                            "m110",
+                            "m120",
+                            "m200",
+                            "m220",
+                        ]
+                        .iter()
+                        .any(|k| lower.contains(k))
                         {
                             let p = entry.path();
                             let writable = OpenOptions::new().write(true).open(&p).is_ok();
@@ -162,11 +170,12 @@ pub fn rasterize_label_spec_to_luma(spec: &LabelSpec, dpi: f64) -> GrayImage {
     let mut img = GrayImage::from_pixel(width, height, Luma([255u8]));
 
     for r in &spec.rects {
-        let color = if r.fill.eq_ignore_ascii_case("#ffffff") || r.fill.eq_ignore_ascii_case("white") {
-            255u8
-        } else {
-            0u8
-        };
+        let color =
+            if r.fill.eq_ignore_ascii_case("#ffffff") || r.fill.eq_ignore_ascii_case("white") {
+                255u8
+            } else {
+                0u8
+            };
         let x0 = (r.x * scale).round().max(0.0) as u32;
         let y0 = (r.y * scale).round().max(0.0) as u32;
         let x1 = ((r.x + r.w) * scale).round().min(width as f64) as u32;
@@ -198,9 +207,10 @@ pub fn rasterize_label_spec_to_luma(spec: &LabelSpec, dpi: f64) -> GrayImage {
                     if (row_bits >> (4 - col_i)) & 1 == 1 {
                         for sy in 0..char_scale {
                             for sx in 0..char_scale {
-                                let px = gx0 + (col_i as i32) * (char_scale as i32) + sx as i32;
+                                let px = gx0 + col_i * (char_scale as i32) + sx as i32;
                                 let py = start_y + (row_i as i32) * (char_scale as i32) + sy as i32;
-                                if px >= 0 && py >= 0 && (px as u32) < width && (py as u32) < height {
+                                if px >= 0 && py >= 0 && (px as u32) < width && (py as u32) < height
+                                {
                                     img.put_pixel(px as u32, py as u32, Luma([0u8]));
                                     if t.bold && ((px + 1) as u32) < width {
                                         img.put_pixel((px + 1) as u32, py as u32, Luma([0u8]));
@@ -243,7 +253,7 @@ pub fn encode_m110_packet(
 
     let w = fitted.width().max(1);
     let h = fitted.height().max(1);
-    let bytes_per_line = (w + 7) / 8;
+    let bytes_per_line = w.div_ceil(8);
 
     let mut bitmap = Vec::with_capacity((bytes_per_line * h) as usize);
     for y in 0..h {
@@ -453,7 +463,10 @@ mod tests {
         let luma = decode_image_bytes_to_luma(&png).unwrap();
         assert!(luma.width() <= M110_MAX_WIDTH_DOTS);
         let pkt = encode_m110_packet(&luma, 10, "gap", 1);
-        assert!(pkt.starts_with(&[0x1B, 0x4E, 0x0D, 0x05, 0x1B, 0x4E, 0x04, 0x0A, 0x1F, 0x11, 0x0A, 0x1D, 0x76, 0x30, 0x00]));
+        assert!(pkt.starts_with(&[
+            0x1B, 0x4E, 0x0D, 0x05, 0x1B, 0x4E, 0x04, 0x0A, 0x1F, 0x11, 0x0A, 0x1D, 0x76, 0x30,
+            0x00
+        ]));
         assert!(pkt.ends_with(&[0x1F, 0xF0, 0x05, 0x00, 0x1F, 0xF0, 0x03, 0x00]));
     }
 }

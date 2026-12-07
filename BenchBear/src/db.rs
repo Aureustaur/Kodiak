@@ -152,6 +152,11 @@ impl Database {
                 UNIQUE(bom_id, sku)
             );
 
+            CREATE TABLE IF NOT EXISTS app_meta (
+                key TEXT PRIMARY KEY,
+                value TEXT NOT NULL
+            );
+
             CREATE INDEX IF NOT EXISTS idx_parts_category ON parts(category);
             CREATE INDEX IF NOT EXISTS idx_parts_location ON parts(location_id);
             CREATE INDEX IF NOT EXISTS idx_parts_supplier ON parts(primary_supplier_id);
@@ -171,14 +176,70 @@ impl Database {
         }
         let now = now_iso();
         let defaults = [
-            ("DigiKey", "https://www.digikey.com", "https://www.digikey.com/en/mylists", "USD", 3, "Free shipping thresholds / USPS / FedEx"),
-            ("Mouser", "https://www.mouser.com", "https://www.mouser.com/Cart/", "USD", 3, "Standard ground / 2-day"),
-            ("LCSC", "https://www.lcsc.com", "https://www.lcsc.com/", "USD", 7, "Consolidate with JLCPCB PCB orders"),
-            ("Amazon", "https://www.amazon.com", "https://www.amazon.com/gp/css/order-history", "USD", 2, "Prime / fast hardware assortments"),
-            ("AliExpress", "https://www.aliexpress.com", "https://www.aliexpress.com/", "USD", 14, "Bulk modules and cables"),
-            ("McMaster-Carr", "https://www.mcmaster.com", "https://www.mcmaster.com/", "USD", 2, "Next-day mechanical fasteners & stock"),
-            ("Adafruit", "https://www.adafruit.com", "https://www.adafruit.com/", "USD", 4, "Maker breakouts & STEMMA QT"),
-            ("SparkFun", "https://www.sparkfun.com", "https://www.sparkfun.com/", "USD", 4, "Qwiic boards & dev kits"),
+            (
+                "DigiKey",
+                "https://www.digikey.com",
+                "https://www.digikey.com/en/mylists",
+                "USD",
+                3,
+                "Free shipping thresholds / USPS / FedEx",
+            ),
+            (
+                "Mouser",
+                "https://www.mouser.com",
+                "https://www.mouser.com/Cart/",
+                "USD",
+                3,
+                "Standard ground / 2-day",
+            ),
+            (
+                "LCSC",
+                "https://www.lcsc.com",
+                "https://www.lcsc.com/",
+                "USD",
+                7,
+                "Consolidate with JLCPCB PCB orders",
+            ),
+            (
+                "Amazon",
+                "https://www.amazon.com",
+                "https://www.amazon.com/gp/css/order-history",
+                "USD",
+                2,
+                "Prime / fast hardware assortments",
+            ),
+            (
+                "AliExpress",
+                "https://www.aliexpress.com",
+                "https://www.aliexpress.com/",
+                "USD",
+                14,
+                "Bulk modules and cables",
+            ),
+            (
+                "McMaster-Carr",
+                "https://www.mcmaster.com",
+                "https://www.mcmaster.com/",
+                "USD",
+                2,
+                "Next-day mechanical fasteners & stock",
+            ),
+            (
+                "Adafruit",
+                "https://www.adafruit.com",
+                "https://www.adafruit.com/",
+                "USD",
+                4,
+                "Maker breakouts & STEMMA QT",
+            ),
+            (
+                "SparkFun",
+                "https://www.sparkfun.com",
+                "https://www.sparkfun.com/",
+                "USD",
+                4,
+                "Qwiic boards & dev kits",
+            ),
         ];
         for (name, web, acct, curr, lead, ship) in defaults {
             conn.execute(
@@ -297,7 +358,10 @@ impl Database {
                 ],
             )?;
         }
-        self.append_audit("upsert_location", serde_json::json!({"code": code, "name": name}));
+        self.append_audit(
+            "upsert_location",
+            serde_json::json!({"code": code, "name": name}),
+        );
         self.get_location(&code)?
             .ok_or_else(|| anyhow!("Failed to load location after upsert"))
     }
@@ -399,7 +463,11 @@ impl Database {
                 name,
                 req.website.trim(),
                 req.account_url.trim(),
-                if req.currency.trim().is_empty() { "USD" } else { req.currency.trim() },
+                if req.currency.trim().is_empty() {
+                    "USD"
+                } else {
+                    req.currency.trim()
+                },
                 req.lead_time_days,
                 req.shipping_notes.trim(),
                 req.notes.trim(),
@@ -490,7 +558,11 @@ impl Database {
                 }
             }
             if !sup.is_empty() {
-                let sn = p.primary_supplier_name.as_deref().unwrap_or("").to_lowercase();
+                let sn = p
+                    .primary_supplier_name
+                    .as_deref()
+                    .unwrap_or("")
+                    .to_lowercase();
                 if sn != sup {
                     continue;
                 }
@@ -593,11 +665,21 @@ impl Database {
 
         let (part_id, is_new, old_qty) = {
             let conn = self.conn.lock().unwrap();
-            let loc_id = match req.location_code.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            let loc_id = match req
+                .location_code
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
                 Some(c) => Some(ensure_location_id(&conn, c, &now)?),
                 None => None,
             };
-            let sup_id = match req.supplier_name.as_deref().map(str::trim).filter(|s| !s.is_empty() && *s != "-") {
+            let sup_id = match req
+                .supplier_name
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty() && *s != "-")
+            {
                 Some(s) => Some(ensure_supplier_id(&conn, s, &now)?),
                 None => None,
             };
@@ -662,8 +744,16 @@ impl Database {
                 }
                 (eid, false, eqty)
             } else {
-                let init_img = if req.image_path.trim() == "__CLEAR__" { "" } else { req.image_path.trim() };
-                let init_pin = if req.pinout_image_path.trim() == "__CLEAR__" { "" } else { req.pinout_image_path.trim() };
+                let init_img = if req.image_path.trim() == "__CLEAR__" {
+                    ""
+                } else {
+                    req.image_path.trim()
+                };
+                let init_pin = if req.pinout_image_path.trim() == "__CLEAR__" {
+                    ""
+                } else {
+                    req.pinout_image_path.trim()
+                };
                 conn.execute(
                     "INSERT INTO parts (
                         sku, category, name, spec, package, qty, min_qty, unit_cost, currency,
@@ -729,7 +819,10 @@ impl Database {
             )?;
         }
 
-        self.append_audit("upsert_part", serde_json::json!({"sku": sku, "qty": req.qty, "is_new": is_new}));
+        self.append_audit(
+            "upsert_part",
+            serde_json::json!({"sku": sku, "qty": req.qty, "is_new": is_new}),
+        );
         self.get_part(&sku)?
             .ok_or_else(|| anyhow!("Part not found after upsert"))
     }
@@ -743,19 +836,29 @@ impl Database {
         };
         {
             let conn = self.conn.lock().unwrap();
-            let sql = format!("UPDATE parts SET {} = ?1, updated_at = ?2 WHERE UPPER(sku) = UPPER(?3)", col);
+            let sql = format!(
+                "UPDATE parts SET {} = ?1, updated_at = ?2 WHERE UPPER(sku) = UPPER(?3)",
+                col
+            );
             let affected = conn.execute(&sql, params![filename.trim(), now, sku.trim()])?;
             if affected == 0 {
                 return Err(anyhow!("SKU not found: {}", sku));
             }
         }
-        self.append_audit("set_part_image", serde_json::json!({"sku": sku, "kind": kind, "file": filename}));
-        self.get_part(sku)?.ok_or_else(|| anyhow!("SKU not found: {}", sku))
+        self.append_audit(
+            "set_part_image",
+            serde_json::json!({"sku": sku, "kind": kind, "file": filename}),
+        );
+        self.get_part(sku)?
+            .ok_or_else(|| anyhow!("SKU not found: {}", sku))
     }
 
     pub fn delete_part(&self, sku: &str) -> Result<bool> {
         let conn = self.conn.lock().unwrap();
-        let affected = conn.execute("DELETE FROM parts WHERE UPPER(sku) = UPPER(?1)", params![sku.trim()])?;
+        let affected = conn.execute(
+            "DELETE FROM parts WHERE UPPER(sku) = UPPER(?1)",
+            params![sku.trim()],
+        )?;
         drop(conn);
         if affected > 0 {
             self.append_audit("delete_part", serde_json::json!({"sku": sku.trim()}));
@@ -788,8 +891,65 @@ impl Database {
             tx.commit()?;
         }
         if updated > 0 {
-            self.append_audit("reclassify_parts", serde_json::json!({"updated": updated, "changes": applied}));
+            self.append_audit(
+                "reclassify_parts",
+                serde_json::json!({"updated": updated, "changes": applied}),
+            );
         }
+        Ok(updated)
+    }
+
+    pub fn get_meta(&self, key: &str) -> Result<Option<String>> {
+        let conn = self.conn.lock().unwrap();
+        let val = conn
+            .query_row(
+                "SELECT value FROM app_meta WHERE key = ?1",
+                params![key],
+                |r| r.get(0),
+            )
+            .optional()?;
+        Ok(val)
+    }
+
+    pub fn set_meta(&self, key: &str, value: &str) -> Result<()> {
+        let conn = self.conn.lock().unwrap();
+        conn.execute(
+            "INSERT INTO app_meta (key, value) VALUES (?1, ?2)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            params![key, value],
+        )?;
+        Ok(())
+    }
+
+    pub fn run_category_taxonomy_rescan_if_needed(&self) -> Result<usize> {
+        if self.get_meta("category_taxonomy_version")?.as_deref() == Some(CATEGORY_TAXONOMY_VERSION)
+        {
+            return Ok(0);
+        }
+        let parts = self.list_parts(None, None, None, None, false)?;
+        let mut updates: Vec<(String, String)> = Vec::new();
+        for p in &parts {
+            let (suggested, reason) =
+                crate::scrape::classify_part_category_with_reason(&p.name, &p.spec, &p.description);
+            let target = if reason != "Default fallback" {
+                suggested
+            } else if p.category == "microcontrollers" {
+                "mcu".to_string()
+            } else if p.category == "sensors-modules" {
+                "stand-alone-modules".to_string()
+            } else {
+                p.category.clone()
+            };
+            if target != p.category {
+                updates.push((p.sku.clone(), target));
+            }
+        }
+        let updated = if updates.is_empty() {
+            0
+        } else {
+            self.update_part_categories(&updates)?
+        };
+        self.set_meta("category_taxonomy_version", CATEGORY_TAXONOMY_VERSION)?;
         Ok(updated)
     }
 
@@ -901,7 +1061,11 @@ impl Database {
             .ok_or_else(|| anyhow!("Part not found after move"))
     }
 
-    pub fn add_part_supplier(&self, sku: &str, req: &UpsertPartSupplier) -> Result<Vec<PartSupplier>> {
+    pub fn add_part_supplier(
+        &self,
+        sku: &str,
+        req: &UpsertPartSupplier,
+    ) -> Result<Vec<PartSupplier>> {
         let now = now_iso();
         let conn = self.conn.lock().unwrap();
         let part_id: i64 = conn
@@ -1011,11 +1175,47 @@ impl Database {
     pub fn next_sku_for_category(&self, category: &str) -> Result<String> {
         let cat = normalize_category(category);
         let prefix = match cat.as_str() {
-            "microcontrollers" => "MCU".to_string(),
             "passives" => "PAS".to_string(),
-            "connectors" => "CON".to_string(),
-            "sensors-modules" => "SEN".to_string(),
+            "analog-parts" => "ANA".to_string(),
+            "digital-parts" => "DIG".to_string(),
+            "mcu" | "microcontrollers" => "MCU".to_string(),
+            "prototyping-and-pcbs" => "PCB".to_string(),
+            "single-board-computers" => "SBC".to_string(),
+            "computers" => "CMP".to_string(),
+            "storage-and-memory" => "STR".to_string(),
+            "rf-and-wireless" => "RFW".to_string(),
+            "networking" => "NET".to_string(),
+            "sensors" | "sensors-modules" => "SEN".to_string(),
+            "optics-and-cameras" => "CAM".to_string(),
+            "displays" => "DSP".to_string(),
+            "leds" => "LED".to_string(),
+            "audio-devices" => "AUD".to_string(),
+            "input-devices" => "INP".to_string(),
+            "stand-alone-modules" => "MOD".to_string(),
+            "power-modules" => "PWR".to_string(),
+            "power-supplies" => "PSU".to_string(),
+            "batteries" => "BAT".to_string(),
+            "bms" => "BMS".to_string(),
+            "switches" => "SWT".to_string(),
+            "buttons" => "BTN".to_string(),
+            "relays-and-switching" => "RLY".to_string(),
+            "fans" => "FAN".to_string(),
+            "thermal-and-cooling" => "THM".to_string(),
+            "motors" => "MTR".to_string(),
+            "motor-drivers" => "DRV".to_string(),
+            "mechanical-and-motion" => "MCH".to_string(),
+            "3d-printer-parts" => "3DP".to_string(),
+            "filament-and-resin" => "FIL".to_string(),
+            "enclosures-and-cases" => "ENC".to_string(),
             "hardware" => "HDW".to_string(),
+            "connectors" => "CON".to_string(),
+            "wires" => "WIR".to_string(),
+            "cables" => "CBL".to_string(),
+            "soldering-supplies" => "SLD".to_string(),
+            "adhesives-and-consumables" => "ADH".to_string(),
+            "tools" => "TLS".to_string(),
+            "test-and-measurement" => "TST".to_string(),
+            "completed-projects" => "PRJ".to_string(),
             other => {
                 let letters: String = other
                     .chars()
@@ -1035,13 +1235,11 @@ impl Database {
         let mut stmt = conn.prepare("SELECT sku FROM parts WHERE UPPER(sku) LIKE ?1")?;
         let rows = stmt.query_map(params![like_pat], |r| r.get::<_, String>(0))?;
         let mut max_num = 0i64;
-        for row in rows {
-            if let Ok(sku) = row {
-                if let Some((_, num_part)) = sku.split_once('-') {
-                    if let Ok(n) = num_part.trim().parse::<i64>() {
-                        if n > max_num {
-                            max_num = n;
-                        }
+        for sku in rows.flatten() {
+            if let Some((_, num_part)) = sku.split_once('-') {
+                if let Ok(n) = num_part.trim().parse::<i64>() {
+                    if n > max_num {
+                        max_num = n;
                     }
                 }
             }
@@ -1062,7 +1260,14 @@ impl Database {
         )?;
         let boms: Vec<(i64, String, String, String, String, String)> = b_stmt
             .query_map([], |r| {
-                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?))
+                Ok((
+                    r.get(0)?,
+                    r.get(1)?,
+                    r.get(2)?,
+                    r.get(3)?,
+                    r.get(4)?,
+                    r.get(5)?,
+                ))
             })?
             .collect::<std::result::Result<Vec<_>, _>>()?;
 
@@ -1157,11 +1362,10 @@ impl Database {
                     updated_at = excluded.updated_at",
                 params![slug, title, req.status.trim(), req.notes.trim(), now],
             )?;
-            let bom_id: i64 = tx.query_row(
-                "SELECT id FROM boms WHERE slug = ?1",
-                params![slug],
-                |r| r.get(0),
-            )?;
+            let bom_id: i64 =
+                tx.query_row("SELECT id FROM boms WHERE slug = ?1", params![slug], |r| {
+                    r.get(0)
+                })?;
             tx.execute("DELETE FROM bom_items WHERE bom_id = ?1", params![bom_id])?;
             for item in &req.items {
                 let s = item.sku.trim().to_uppercase();
@@ -1176,7 +1380,10 @@ impl Database {
             }
             tx.commit()?;
         }
-        self.append_audit("upsert_bom", serde_json::json!({"slug": slug, "item_count": req.items.len()}));
+        self.append_audit(
+            "upsert_bom",
+            serde_json::json!({"slug": slug, "item_count": req.items.len()}),
+        );
         self.list_boms()?
             .into_iter()
             .find(|b| b.slug == slug)
@@ -1249,7 +1456,10 @@ impl Database {
             }
             tx.commit()?;
         }
-        self.append_audit("deduct_bom", serde_json::json!({"slug": slug, "multiplier": mult}));
+        self.append_audit(
+            "deduct_bom",
+            serde_json::json!({"slug": slug, "multiplier": mult}),
+        );
         self.list_boms()?
             .into_iter()
             .find(|b| b.slug.eq_ignore_ascii_case(slug.trim()))
@@ -1279,13 +1489,15 @@ impl Database {
             let restock_cost = round2(restock_qty as f64 * p.unit_cost);
             estimated_restock_cost += restock_cost;
 
-            let cat_entry = by_cat.entry(p.category.clone()).or_insert(CategoryValuation {
-                category: p.category.clone(),
-                sku_count: 0,
-                total_units: 0,
-                total_value: 0.0,
-                low_stock_count: 0,
-            });
+            let cat_entry = by_cat
+                .entry(p.category.clone())
+                .or_insert(CategoryValuation {
+                    category: p.category.clone(),
+                    sku_count: 0,
+                    total_units: 0,
+                    total_value: 0.0,
+                    low_stock_count: 0,
+                });
             cat_entry.sku_count += 1;
             cat_entry.total_units += p.qty;
             cat_entry.total_value = round2(cat_entry.total_value + p.extended_value);
@@ -1293,8 +1505,14 @@ impl Database {
                 cat_entry.low_stock_count += 1;
             }
 
-            let lcode = p.location_code.clone().unwrap_or_else(|| "UNASSIGNED".to_string());
-            let lname = p.location_name.clone().unwrap_or_else(|| "Unassigned".to_string());
+            let lcode = p
+                .location_code
+                .clone()
+                .unwrap_or_else(|| "UNASSIGNED".to_string());
+            let lname = p
+                .location_name
+                .clone()
+                .unwrap_or_else(|| "Unassigned".to_string());
             let loc_entry = by_loc.entry(lcode.clone()).or_insert(LocationValuation {
                 location_code: lcode,
                 location_name: lname,
@@ -1355,15 +1573,19 @@ impl Database {
             let order_qty = suggested_reorder_qty(p.qty, p.min_qty);
             let est_cost = round2(order_qty as f64 * p.unit_cost);
 
-            let grp = grouped.entry(sup_name.clone()).or_insert_with(|| ReorderGroup {
-                supplier_id: sup_info.map(|s| s.id),
-                supplier_name: sup_name.clone(),
-                website: sup_info.map(|s| s.website.clone()).unwrap_or_default(),
-                currency: sup_info.map(|s| s.currency.clone()).unwrap_or_else(|| "USD".to_string()),
-                lead_time_days: sup_info.map(|s| s.lead_time_days).unwrap_or(0),
-                group_total_cost: 0.0,
-                items: Vec::new(),
-            });
+            let grp = grouped
+                .entry(sup_name.clone())
+                .or_insert_with(|| ReorderGroup {
+                    supplier_id: sup_info.map(|s| s.id),
+                    supplier_name: sup_name.clone(),
+                    website: sup_info.map(|s| s.website.clone()).unwrap_or_default(),
+                    currency: sup_info
+                        .map(|s| s.currency.clone())
+                        .unwrap_or_else(|| "USD".to_string()),
+                    lead_time_days: sup_info.map(|s| s.lead_time_days).unwrap_or(0),
+                    group_total_cost: 0.0,
+                    items: Vec::new(),
+                });
             grp.group_total_cost = round2(grp.group_total_cost + est_cost);
             grp.items.push(ReorderItem {
                 sku: p.sku,
@@ -1386,9 +1608,15 @@ impl Database {
     pub fn resolve_barcode(&self, raw_code: &str) -> Result<BarcodeResolveResult> {
         let trimmed = raw_code.trim();
         let parsed = parse_supplier_bag_payload(trimmed);
-        let normalized = if let Some(rest) = trimmed.strip_prefix("SKU:").or_else(|| trimmed.strip_prefix("sku:")) {
+        let normalized = if let Some(rest) = trimmed
+            .strip_prefix("SKU:")
+            .or_else(|| trimmed.strip_prefix("sku:"))
+        {
             rest.trim().to_uppercase()
-        } else if let Some(rest) = trimmed.strip_prefix("BIN:").or_else(|| trimmed.strip_prefix("bin:")) {
+        } else if let Some(rest) = trimmed
+            .strip_prefix("BIN:")
+            .or_else(|| trimmed.strip_prefix("bin:"))
+        {
             normalize_location_code(rest)
         } else {
             trimmed.to_string()
@@ -1535,7 +1763,11 @@ impl Database {
         })
     }
 
-    pub fn migrate_from_markdown(&self, inventory_dir: &Path, projects_dir: &Path) -> Result<(usize, usize)> {
+    pub fn migrate_from_markdown(
+        &self,
+        inventory_dir: &Path,
+        projects_dir: &Path,
+    ) -> Result<(usize, usize)> {
         let mut imported_parts = 0usize;
         let mut imported_boms = 0usize;
 
@@ -1610,14 +1842,26 @@ impl Database {
                         min_qty,
                         unit_cost,
                         currency: "USD".to_string(),
-                        location_code: if loc.is_empty() || loc == "-" { None } else { Some(loc) },
-                        supplier_name: if sup.is_empty() || sup == "-" { None } else { Some(sup) },
+                        location_code: if loc.is_empty() || loc == "-" {
+                            None
+                        } else {
+                            Some(loc)
+                        },
+                        supplier_name: if sup.is_empty() || sup == "-" {
+                            None
+                        } else {
+                            Some(sup)
+                        },
                         mpn,
                         supplier_sku: String::new(),
                         product_url: if link == "-" { String::new() } else { link },
                         datasheet_url: String::new(),
                         barcode_value: String::new(),
-                        projects_tags: if projects.is_empty() { "-".to_string() } else { projects },
+                        projects_tags: if projects.is_empty() {
+                            "-".to_string()
+                        } else {
+                            projects
+                        },
                         description: String::new(),
                         notes: String::new(),
                         image_path: String::new(),
@@ -1639,11 +1883,8 @@ impl Database {
                 .collect();
             entries.sort();
 
-            let existing_boms: std::collections::HashSet<String> = self
-                .list_boms()?
-                .into_iter()
-                .map(|b| b.slug)
-                .collect();
+            let existing_boms: std::collections::HashSet<String> =
+                self.list_boms()?.into_iter().map(|b| b.slug).collect();
 
             for proj_path in entries {
                 let slug = proj_path
@@ -1826,13 +2067,22 @@ fn migrate_parts_image_columns(conn: &Connection) -> Result<()> {
         .filter_map(|r| r.ok())
         .collect();
     if !cols.iter().any(|c| c == "description") {
-        conn.execute("ALTER TABLE parts ADD COLUMN description TEXT NOT NULL DEFAULT ''", [])?;
+        conn.execute(
+            "ALTER TABLE parts ADD COLUMN description TEXT NOT NULL DEFAULT ''",
+            [],
+        )?;
     }
     if !cols.iter().any(|c| c == "image_path") {
-        conn.execute("ALTER TABLE parts ADD COLUMN image_path TEXT NOT NULL DEFAULT ''", [])?;
+        conn.execute(
+            "ALTER TABLE parts ADD COLUMN image_path TEXT NOT NULL DEFAULT ''",
+            [],
+        )?;
     }
     if !cols.iter().any(|c| c == "pinout_image_path") {
-        conn.execute("ALTER TABLE parts ADD COLUMN pinout_image_path TEXT NOT NULL DEFAULT ''", [])?;
+        conn.execute(
+            "ALTER TABLE parts ADD COLUMN pinout_image_path TEXT NOT NULL DEFAULT ''",
+            [],
+        )?;
     }
     Ok(())
 }
@@ -1901,6 +2151,7 @@ fn ensure_supplier_id(conn: &Connection, name: &str, now: &str) -> Result<i64> {
     Ok(conn.last_insert_rowid())
 }
 
+#[allow(clippy::too_many_arguments)]
 fn upsert_part_supplier_inner(
     conn: &Connection,
     part_id: i64,
@@ -2096,18 +2347,142 @@ fn infer_area_drawer(raw: &str) -> (String, String) {
     }
 }
 
+pub const CATEGORY_TAXONOMY_VERSION: &str = "2026.2-41cats";
+
+pub const DEFAULT_CATEGORY_SLUGS: &[&str] = &[
+    "passives",
+    "analog-parts",
+    "digital-parts",
+    "mcu",
+    "prototyping-and-pcbs",
+    "single-board-computers",
+    "computers",
+    "storage-and-memory",
+    "rf-and-wireless",
+    "networking",
+    "sensors",
+    "optics-and-cameras",
+    "displays",
+    "leds",
+    "audio-devices",
+    "input-devices",
+    "stand-alone-modules",
+    "power-modules",
+    "power-supplies",
+    "batteries",
+    "bms",
+    "switches",
+    "buttons",
+    "relays-and-switching",
+    "fans",
+    "thermal-and-cooling",
+    "motors",
+    "motor-drivers",
+    "mechanical-and-motion",
+    "3d-printer-parts",
+    "filament-and-resin",
+    "enclosures-and-cases",
+    "hardware",
+    "connectors",
+    "wires",
+    "cables",
+    "soldering-supplies",
+    "adhesives-and-consumables",
+    "tools",
+    "test-and-measurement",
+    "completed-projects",
+];
+
 pub fn normalize_category(raw: &str) -> String {
-    let clean = raw
+    let pre = raw
         .trim()
         .trim_end_matches(".md")
         .to_lowercase()
-        .replace(' ', "-")
-        .replace('_', "-");
-    if clean.is_empty() {
+        .replace('&', "-and-")
+        .replace([' ', '_'], "-");
+    let mut clean = String::with_capacity(pre.len());
+    let mut prev_hyphen = true;
+    for ch in pre.chars() {
+        if ch == '-' {
+            if !prev_hyphen {
+                clean.push('-');
+                prev_hyphen = true;
+            }
+        } else {
+            clean.push(ch);
+            prev_hyphen = false;
+        }
+    }
+    let trimmed = clean.trim_matches('-');
+    if trimmed.is_empty() {
         "hardware".to_string()
     } else {
-        clean
+        trimmed.to_string()
     }
+}
+
+pub fn category_display_name(raw: &str) -> String {
+    let cat = normalize_category(raw);
+    let label = match cat.as_str() {
+        "passives" => "Passives",
+        "analog-parts" => "Analog Parts",
+        "digital-parts" => "Digital Parts",
+        "mcu" => "MCU",
+        "microcontrollers" => "Microcontrollers",
+        "prototyping-and-pcbs" => "Prototyping & PCBs",
+        "single-board-computers" => "Single Board Computers",
+        "computers" => "Computers",
+        "storage-and-memory" => "Storage & Memory",
+        "rf-and-wireless" => "RF & Wireless",
+        "networking" => "Networking",
+        "sensors" => "Sensors",
+        "sensors-modules" => "Sensors & Modules",
+        "optics-and-cameras" => "Optics & Cameras",
+        "displays" => "Displays",
+        "leds" => "LEDs",
+        "audio-devices" => "Audio Devices",
+        "input-devices" => "Input Devices",
+        "stand-alone-modules" => "Stand Alone Modules",
+        "power-modules" => "Power Modules",
+        "power-supplies" => "Power Supplies",
+        "batteries" => "Batteries",
+        "bms" => "BMS",
+        "switches" => "Switches",
+        "buttons" => "Buttons",
+        "relays-and-switching" => "Relays & SSRs",
+        "fans" => "Fans",
+        "thermal-and-cooling" => "Thermal & Cooling",
+        "motors" => "Motors",
+        "motor-drivers" => "Motor Drivers",
+        "mechanical-and-motion" => "Mechanical & Motion",
+        "3d-printer-parts" => "3D Printer Parts",
+        "filament-and-resin" => "Filament & Resin",
+        "enclosures-and-cases" => "Enclosures & Cases",
+        "hardware" => "Hardware",
+        "connectors" => "Connectors",
+        "wires" => "Wires",
+        "cables" => "Cables",
+        "soldering-supplies" => "Soldering Supplies",
+        "adhesives-and-consumables" => "Adhesives & Consumables",
+        "tools" => "Tools",
+        "test-and-measurement" => "Test & Measurement",
+        "completed-projects" => "Completed Projects",
+        _ => {
+            return cat
+                .split(['-', '_'])
+                .filter(|p| !p.is_empty())
+                .map(|p| {
+                    let mut chars = p.chars();
+                    match chars.next() {
+                        None => String::new(),
+                        Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join(" ")
+        }
+    };
+    label.to_string()
 }
 
 pub fn suggested_reorder_qty(qty: i64, min_qty: i64) -> i64 {
@@ -2177,7 +2552,7 @@ fn parse_supplier_bag_payload(raw: &str) -> ParsedBag {
     let mut qty = None;
 
     if raw.contains("[)>") || raw.contains('\x1d') || raw.contains('\x1e') {
-        for field in raw.split(|c| c == '\x1d' || c == '\x1e' || c == '\r' || c == '\n') {
+        for field in raw.split(['\x1d', '\x1e', '\r', '\n']) {
             let f = field.trim();
             if let Some(v) = f.strip_prefix("1P") {
                 if !v.is_empty() {
@@ -2220,5 +2595,101 @@ fn parse_supplier_bag_payload(raw: &str) -> ParsedBag {
         mpn,
         supplier_sku,
         qty,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn test_part(sku: &str, category: &str, name: &str) -> UpsertPart {
+        UpsertPart {
+            sku: sku.to_string(),
+            category: category.to_string(),
+            name: name.to_string(),
+            spec: String::new(),
+            package: String::new(),
+            qty: 1,
+            min_qty: 1,
+            unit_cost: 1.0,
+            currency: "USD".to_string(),
+            location_code: None,
+            supplier_name: None,
+            mpn: String::new(),
+            supplier_sku: String::new(),
+            product_url: String::new(),
+            datasheet_url: String::new(),
+            barcode_value: String::new(),
+            projects_tags: "-".to_string(),
+            description: String::new(),
+            notes: String::new(),
+            image_path: String::new(),
+            pinout_image_path: String::new(),
+            image_url: String::new(),
+            pinout_image_url: String::new(),
+        }
+    }
+
+    #[test]
+    fn auto_rescans_legacy_categories_once_and_preserves_manual_categories() {
+        let db = Database::open_in_memory().unwrap();
+        db.upsert_part(&test_part(
+            "SEN-002",
+            "sensors-modules",
+            "DC 6-60V 400W BLDC Brushless Motor Controller",
+        ))
+        .unwrap();
+        db.upsert_part(&test_part(
+            "SEN-003",
+            "sensors-modules",
+            "CN3791 Solar LiPo Battery Charger",
+        ))
+        .unwrap();
+        db.upsert_part(&test_part("HDW-010", "hardware", "Raspberry Pi 4 Model B"))
+            .unwrap();
+        db.upsert_part(&test_part(
+            "MCU-001",
+            "microcontrollers",
+            "Custom Mystery Board",
+        ))
+        .unwrap();
+        db.upsert_part(&test_part("SEN-099", "sensors-modules", "Mystery Gizmo"))
+            .unwrap();
+        db.upsert_part(&test_part(
+            "PRJ-001",
+            "completed-projects",
+            "Bench Synth Prototype",
+        ))
+        .unwrap();
+
+        let rescanned = db.run_category_taxonomy_rescan_if_needed().unwrap();
+        assert_eq!(rescanned, 5);
+        assert_eq!(
+            db.get_part("SEN-002").unwrap().unwrap().category,
+            "motor-drivers"
+        );
+        assert_eq!(db.get_part("SEN-003").unwrap().unwrap().category, "bms");
+        assert_eq!(
+            db.get_part("HDW-010").unwrap().unwrap().category,
+            "single-board-computers"
+        );
+        assert_eq!(db.get_part("MCU-001").unwrap().unwrap().category, "mcu");
+        assert_eq!(
+            db.get_part("SEN-099").unwrap().unwrap().category,
+            "stand-alone-modules"
+        );
+        assert_eq!(
+            db.get_part("PRJ-001").unwrap().unwrap().category,
+            "completed-projects"
+        );
+
+        db.update_part_categories(&[("HDW-010".to_string(), "computers".to_string())])
+            .unwrap();
+        let second = db.run_category_taxonomy_rescan_if_needed().unwrap();
+        assert_eq!(second, 0);
+        assert_eq!(
+            db.get_part("HDW-010").unwrap().unwrap().category,
+            "computers"
+        );
     }
 }

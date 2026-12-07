@@ -22,7 +22,17 @@ import urllib.parse
 import urllib.request
 from typing import Dict, Any
 
-from wiki_config import load_wiki_config, load_overrides, save_overrides, ensure_workspace_ready
+from wiki_config import (
+    load_wiki_config,
+    load_overrides,
+    save_overrides,
+    ensure_workspace_ready,
+    save_projects_dirs,
+    summarize_projects_dirs,
+    resolve_project_path,
+    normalize_projects_dirs,
+)
+from wiki_pdf import render_markdown_to_pdf
 
 WIKI_DIR = os.path.dirname(os.path.abspath(__file__))
 WORKSPACE_DIR = str(ensure_workspace_ready())
@@ -33,6 +43,127 @@ INV_PATH = os.path.join(WORKSPACE_DIR, "projects_inventory.json")
 SERVICE_FILE = os.path.expanduser("~/.config/systemd/user/benchbear.service")
 
 _sync_lock = threading.Lock()
+
+
+def _get_configured_dirs(cfg: Dict[str, Any]) -> list:
+    """Returns configured root folders, preserving an explicit empty list when all are removed."""
+    if isinstance(cfg.get("projects_dirs"), list):
+        return list(cfg["projects_dirs"])
+    return [cfg["projects_dir"]] if cfg.get("projects_dir") else []
+
+
+def list_directory_for_browser(
+    raw_path: str = "",
+    show_hidden: bool = False,
+    configured_dirs: list = None,
+) -> Dict[str, Any]:
+    """Lists subdirectories and cross-platform shortcuts for the Settings folder picker."""
+    home = os.path.expanduser("~")
+    shortcuts = []
+    seen_shortcuts = set()
+
+    def _add_shortcut(label: str, path: str):
+        if not path:
+            return
+        norm = os.path.normpath(path)
+        if norm in seen_shortcuts:
+            return
+        seen_shortcuts.add(norm)
+        shortcuts.append({"label": label, "path": path})
+
+    _add_shortcut("Home", home)
+    if os.name == "nt":
+        for code in range(ord("A"), ord("Z") + 1):
+            drive = f"{chr(code)}:\\"
+            if os.path.exists(drive):
+                _add_shortcut(drive, drive)
+    else:
+        _add_shortcut("/", "/")
+        for label, path in (
+            ("Volumes", "/Volumes"),
+            ("/mnt", "/mnt"),
+            ("/media", "/media"),
+            ("Nextcloud", os.path.join(home, "Nextcloud")),
+            ("Projects", os.path.join(home, "Projects")),
+            ("Documents", os.path.join(home, "Documents")),
+        ):
+            if os.path.isdir(path):
+                _add_shortcut(label, path)
+
+    cleaned = (raw_path or "").strip()
+    target = home if not cleaned else os.path.abspath(os.path.expanduser(cleaned))
+    fallback_from = None
+    if not os.path.isdir(target):
+        fallback_from = target
+        probe = target
+        while probe:
+            parent_probe = os.path.dirname(probe)
+            if os.path.isdir(parent_probe):
+                probe = parent_probe
+                break
+            if parent_probe == probe:
+                probe = ""
+                break
+            probe = parent_probe
+        target = probe if (probe and os.path.isdir(probe)) else home
+
+    parent_dir = os.path.dirname(target)
+    parent = None if parent_dir == target else parent_dir
+
+    dirs = []
+    project_count = 0
+    truncated = False
+    permission_error = None
+    max_entries = 400
+
+    try:
+        entries = []
+        with os.scandir(target) as it:
+            for entry in it:
+                try:
+                    if not entry.is_dir(follow_symlinks=True):
+                        continue
+                except OSError:
+                    continue
+                if not entry.name.startswith("."):
+                    project_count += 1
+                if not show_hidden and entry.name.startswith("."):
+                    continue
+                entries.append((entry.name.lower(), entry.name, entry.path))
+        entries.sort(key=lambda item: item[0])
+        if len(entries) > max_entries:
+            truncated = True
+            entries = entries[:max_entries]
+        dirs = [{"name": name, "path": path} for _, name, path in entries]
+    except OSError as exc:
+        permission_error = str(exc)
+
+    configured_keys = set()
+    for d in configured_dirs or []:
+        if not d:
+            continue
+        try:
+            configured_keys.add(os.path.realpath(d) if os.path.exists(d) else os.path.abspath(d))
+        except OSError:
+            configured_keys.add(os.path.abspath(d))
+
+    try:
+        target_key = os.path.realpath(target)
+    except OSError:
+        target_key = os.path.abspath(target)
+
+    return {
+        "ok": True,
+        "path": target,
+        "parent": parent,
+        "project_count": project_count,
+        "already_added": target_key in configured_keys,
+        "shortcuts": shortcuts,
+        "dirs": dirs,
+        "truncated": truncated,
+        "fallback_from": fallback_from,
+        "permission_error": permission_error,
+    }
 
 
 def load_json_file(path, default):
@@ -251,10 +382,27 @@ class SyncAPIHandler(http.server.BaseHTTPRequestHandler):
             self._send_cors_headers(200, extra_headers={"Cache-Control": "no-store"})
             self.wfile.write(json.dumps(get_service_status()).encode("utf-8"))
             return
+        if parsed.path == "/folders/list":
+            qs = urllib.parse.parse_qs(parsed.query)
+            req_path = (qs.get("path") or [""])[0]
+            show_hidden = (qs.get("hidden") or ["0"])[0].lower() in ("1", "true", "yes")
+            self._handle_folder_list(req_path, show_hidden)
+            return
+        if parsed.path == "/folders/suggest":
+            qs = urllib.parse.parse_qs(parsed.query)
+            prefix = (qs.get("prefix") or [""])[0]
+            self._handle_folder_suggest(prefix)
+            return
+        if parsed.path in ("/folders", "/config/folders"):
+            self._handle_get_folders()
+            return
         if parsed.path.startswith("/project-meta"):
             qs = urllib.parse.parse_qs(parsed.query)
             name = (qs.get("name") or [""])[0]
             self._handle_project_meta(name)
+            return
+        if parsed.path.startswith("/export-pdf"):
+            self._handle_export_pdf(parsed)
             return
         if parsed.path.startswith("/sync"):
             self._handle_sync()
@@ -267,6 +415,9 @@ class SyncAPIHandler(http.server.BaseHTTPRequestHandler):
 
     def do_POST(self):
         parsed = urllib.parse.urlparse(self.path)
+        if parsed.path.startswith("/export-pdf"):
+            self._handle_export_pdf(parsed)
+            return
         if parsed.path.startswith("/sync"):
             self._handle_sync()
             return
@@ -277,6 +428,9 @@ class SyncAPIHandler(http.server.BaseHTTPRequestHandler):
             res = set_service_boot(bool(target))
             self._send_cors_headers(200, extra_headers={"Cache-Control": "no-store"})
             self.wfile.write(json.dumps(res).encode("utf-8"))
+            return
+        if parsed.path in ("/folders", "/config/folders"):
+            self._handle_set_folders()
             return
         if parsed.path.startswith("/tune"):
             self._handle_tune()
@@ -382,7 +536,9 @@ class SyncAPIHandler(http.server.BaseHTTPRequestHandler):
             model = (body.get("model") or cfg["ollama_model"]).strip()
             overwrite = bool(body.get("overwrite", True))
 
-            cmd = [sys.executable, BUILD_WIKI_SCRIPT, "--model", model, "--projects-dir", cfg["projects_dir"]]
+            cmd = [sys.executable, BUILD_WIKI_SCRIPT, "--model", model]
+            for p_dir in _get_configured_dirs(cfg):
+                cmd.extend(["--projects-dir", p_dir])
             if proj_name:
                 cmd.extend(["--project", proj_name])
             else:
@@ -408,19 +564,171 @@ class SyncAPIHandler(http.server.BaseHTTPRequestHandler):
             self._send_cors_headers(500)
             self.wfile.write(json.dumps({"ok": False, "error": str(exc)}).encode("utf-8"))
 
+    def _handle_get_folders(self):
+        cfg = load_wiki_config()
+        folders = summarize_projects_dirs(_get_configured_dirs(cfg))
+        self._send_cors_headers(200, extra_headers={"Cache-Control": "no-store"})
+        self.wfile.write(
+            json.dumps({
+                "ok": True,
+                "config_file": cfg.get("config_file", ""),
+                "folders": folders,
+            }).encode("utf-8")
+        )
+
+    def _handle_folder_list(self, req_path: str, show_hidden: bool):
+        cfg = load_wiki_config()
+        payload = list_directory_for_browser(
+            req_path,
+            show_hidden=show_hidden,
+            configured_dirs=_get_configured_dirs(cfg),
+        )
+        self._send_cors_headers(200, extra_headers={"Cache-Control": "no-store"})
+        self.wfile.write(json.dumps(payload).encode("utf-8"))
+
+    def _handle_folder_suggest(self, prefix: str):
+        raw = (prefix or "").strip()
+        suggestions = []
+        home = os.path.expanduser("~")
+        if not raw:
+            candidates = [
+                os.path.join(home, "Projects"),
+                os.path.join(home, "Nextcloud", "Projects"),
+                os.path.join(home, "Documents"),
+                os.path.join(home, "Desktop"),
+            ]
+            suggestions = [c for c in candidates if os.path.isdir(c)]
+            if not suggestions:
+                suggestions = [home]
+        else:
+            expanded = os.path.expanduser(raw)
+            if expanded.endswith(os.sep) or (os.altsep and expanded.endswith(os.altsep)):
+                parent = expanded
+                name_prefix = ""
+            else:
+                parent = os.path.dirname(expanded) or os.sep
+                name_prefix = os.path.basename(expanded).lower()
+            if os.path.isdir(parent):
+                try:
+                    for name in sorted(os.listdir(parent)):
+                        if name.startswith(".") and not name_prefix.startswith("."):
+                            continue
+                        if name_prefix and not name.lower().startswith(name_prefix):
+                            continue
+                        full = os.path.join(parent, name)
+                        if os.path.isdir(full):
+                            suggestions.append(full)
+                        if len(suggestions) >= 25:
+                            break
+                except OSError:
+                    pass
+        self._send_cors_headers(200, extra_headers={"Cache-Control": "no-store"})
+        self.wfile.write(json.dumps({"ok": True, "suggestions": suggestions}).encode("utf-8"))
+
+    def _handle_set_folders(self):
+        try:
+            body = self._read_json_body()
+            cfg = load_wiki_config()
+            current = _get_configured_dirs(cfg)
+            action = (body.get("action") or "").strip().lower()
+
+            if isinstance(body.get("folders"), list):
+                next_dirs = body["folders"]
+            elif action == "add":
+                new_path = (body.get("path") or "").strip()
+                if not new_path:
+                    raise ValueError("Folder path cannot be empty.")
+                next_dirs = current + [new_path]
+            elif action == "remove":
+                rem_path = (body.get("path") or "").strip()
+                rem_norm = normalize_projects_dirs([rem_path])
+                rem_key = os.path.realpath(rem_norm[0]) if rem_norm and os.path.exists(rem_norm[0]) else (rem_norm[0] if rem_norm else "")
+                next_dirs = []
+                for d in current:
+                    d_key = os.path.realpath(d) if os.path.exists(d) else os.path.abspath(d)
+                    if d != rem_path and d_key != rem_key:
+                        next_dirs.append(d)
+            else:
+                raise ValueError("Provide folders list or action ('add' / 'remove').")
+
+            target_file, saved_dirs = save_projects_dirs(next_dirs)
+            total_projects = len(load_json_file(PROJECTS_JSON, []))
+            sync_ok = True
+            sync_error = None
+            if body.get("rescan", True):
+                with _sync_lock:
+                    proc = subprocess.run(
+                        [sys.executable, MAKE_WIKI_SCRIPT],
+                        cwd=WIKI_DIR,
+                        capture_output=True,
+                        text=True,
+                        timeout=300,
+                    )
+                    sync_ok = proc.returncode == 0
+                    if not sync_ok:
+                        sync_error = (proc.stderr or proc.stdout or "").strip()
+                    total_projects = len(load_json_file(PROJECTS_JSON, []))
+
+            self._send_cors_headers(200, extra_headers={"Cache-Control": "no-store"})
+            self.wfile.write(
+                json.dumps({
+                    "ok": True,
+                    "config_file": str(target_file),
+                    "folders": summarize_projects_dirs(saved_dirs),
+                    "projects_count": total_projects,
+                    "sync_ok": sync_ok,
+                    "sync_error": sync_error,
+                }).encode("utf-8")
+            )
+        except ValueError as exc:
+            self._send_cors_headers(400, extra_headers={"Cache-Control": "no-store"})
+            self.wfile.write(json.dumps({"ok": False, "error": str(exc)}).encode("utf-8"))
+        except Exception as exc:
+            self._send_cors_headers(500, extra_headers={"Cache-Control": "no-store"})
+            self.wfile.write(json.dumps({"ok": False, "error": str(exc)}).encode("utf-8"))
+
+    def _resolve_safe_project_file(self, rel_path: str, projects_dirs):
+        clean_rel = (rel_path or "").lstrip("/")
+        if not clean_rel:
+            return None, False
+
+        had_forbidden = False
+        for root in projects_dirs:
+            if not root:
+                continue
+            base_real = os.path.realpath(root)
+            target_real = os.path.realpath(os.path.join(base_real, clean_rel))
+            if not (target_real == base_real or target_real.startswith(base_real + os.sep)):
+                had_forbidden = True
+                continue
+            if os.path.isfile(target_real):
+                return target_real, False
+
+        if "/" in clean_rel:
+            first_seg, rest = clean_rel.split("/", 1)
+            proj_dir = resolve_project_path(first_seg, projects_dirs)
+            if proj_dir:
+                proj_real = os.path.realpath(proj_dir)
+                target_real = os.path.realpath(os.path.join(proj_real, rest))
+                if not (target_real == proj_real or target_real.startswith(proj_real + os.sep)):
+                    had_forbidden = True
+                elif os.path.isfile(target_real):
+                    return target_real, False
+
+        return None, had_forbidden
+
     def _serve_project_file(self, encoded_rel_path: str):
         cfg = load_wiki_config()
-        projects_dir = cfg["projects_dir"]
+        projects_dirs = _get_configured_dirs(cfg)
         rel_path = urllib.parse.unquote(encoded_rel_path).lstrip("/")
-        base_real = os.path.realpath(projects_dir)
-        target_real = os.path.realpath(os.path.join(base_real, rel_path))
+        target_real, had_forbidden = self._resolve_safe_project_file(rel_path, projects_dirs)
 
-        if not (target_real == base_real or target_real.startswith(base_real + os.sep)):
+        if had_forbidden and target_real is None:
             self._send_cors_headers(403)
             self.wfile.write(json.dumps({"ok": False, "error": "Forbidden"}).encode("utf-8"))
             return
 
-        if not os.path.isfile(target_real):
+        if not target_real or not os.path.isfile(target_real):
             self._send_cors_headers(404)
             self.wfile.write(json.dumps({"ok": False, "error": "File not found"}).encode("utf-8"))
             return
@@ -449,6 +757,81 @@ class SyncAPIHandler(http.server.BaseHTTPRequestHandler):
             pass
         except Exception:
             pass
+
+    def _resolve_safe_project_doc(self, raw_slug: str, docs_dir: str = None):
+        docs_base = docs_dir or os.path.join(WORKSPACE_DIR, "docs")
+        docs_real = os.path.realpath(docs_base)
+        clean = urllib.parse.unquote(raw_slug or "").strip().strip("/")
+        if clean.lower().endswith(".pdf"):
+            clean = clean[:-4]
+        if clean.lower().endswith(".md"):
+            clean = clean[:-3]
+        if not clean or ".." in clean or "/" in clean or "\\" in clean or clean.startswith("."):
+            return None, 403 if (".." in clean or "/" in clean or "\\" in clean) else 404
+        if clean.lower() in {"index", "inventory-hub", "settings"}:
+            return None, 404
+
+        candidates = [f"{clean}.md"]
+        alt = clean.replace(" ", "_")
+        if alt != clean:
+            candidates.append(f"{alt}.md")
+
+        for fname in candidates:
+            target_real = os.path.realpath(os.path.join(docs_real, fname))
+            if not target_real.startswith(docs_real + os.sep):
+                return None, 403
+            if os.path.isfile(target_real):
+                return target_real, 200
+        return None, 404
+
+    def _handle_export_pdf(self, parsed):
+        qs = urllib.parse.parse_qs(parsed.query)
+        raw_slug = (qs.get("slug") or qs.get("name") or [""])[0]
+        if not raw_slug and parsed.path.startswith("/export-pdf/"):
+            raw_slug = parsed.path[len("/export-pdf/"):]
+        inline = (qs.get("inline") or ["0"])[0] == "1"
+
+        doc_path, status = self._resolve_safe_project_doc(raw_slug)
+        if status == 403:
+            self._send_cors_headers(403)
+            self.wfile.write(json.dumps({"ok": False, "error": "Forbidden"}).encode("utf-8"))
+            return
+        if not doc_path:
+            self._send_cors_headers(404)
+            self.wfile.write(json.dumps({"ok": False, "error": "Project article not found"}).encode("utf-8"))
+            return
+
+        with open(doc_path, "r", encoding="utf-8", errors="ignore") as f:
+            md_text = f.read()
+
+        doc_fname = os.path.basename(doc_path)
+        stem = doc_fname[:-3]
+        catalog = load_json_file(PROJECTS_JSON, [])
+        meta = {}
+        for item in catalog:
+            if item.get("file") == doc_fname or item.get("name", "").replace(" ", "_") == stem:
+                meta = item
+                break
+
+        pdf_bytes = render_markdown_to_pdf(
+            md_text,
+            title=meta.get("title") or stem.replace("_", " "),
+            category=meta.get("category") or "",
+            updated_date=meta.get("modified_date") or "",
+            source_label=meta.get("source_label") or "",
+        )
+        safe_fn = re.sub(r"[^A-Za-z0-9._-]+", "_", stem).strip("_") or "project"
+        disp = "inline" if inline else "attachment"
+        self._send_cors_headers(
+            200,
+            content_type="application/pdf",
+            extra_headers={
+                "Content-Disposition": f'{disp}; filename="{safe_fn}.pdf"',
+                "Content-Length": str(len(pdf_bytes)),
+                "Cache-Control": "no-store",
+            },
+        )
+        self.wfile.write(pdf_bytes)
 
     def _handle_sync(self):
         if not _sync_lock.acquire(blocking=False):

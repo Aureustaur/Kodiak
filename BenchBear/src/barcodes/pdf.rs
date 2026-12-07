@@ -92,9 +92,17 @@ fn build_page_stream(spec: &LabelSpec) -> String {
     for r in &spec.rects {
         let pdf_y = h - r.y - r.h;
         if r.fill == "#ffffff" {
-            let _ = writeln!(s, "1 1 1 rg {:.3} {:.3} {:.3} {:.3} re f", r.x, pdf_y, r.w, r.h);
+            let _ = writeln!(
+                s,
+                "1 1 1 rg {:.3} {:.3} {:.3} {:.3} re f",
+                r.x, pdf_y, r.w, r.h
+            );
         } else {
-            let _ = writeln!(s, "0 0 0 rg {:.3} {:.3} {:.3} {:.3} re f", r.x, pdf_y, r.w, r.h);
+            let _ = writeln!(
+                s,
+                "0 0 0 rg {:.3} {:.3} {:.3} {:.3} re f",
+                r.x, pdf_y, r.w, r.h
+            );
         }
     }
 

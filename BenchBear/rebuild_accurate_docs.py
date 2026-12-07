@@ -146,7 +146,7 @@ def build_assets_markdown(proj_name: str, inv_entry: dict, projects_dir: str, si
 
 def main():
     cfg = load_wiki_config()
-    projects_dir = cfg["projects_dir"]
+    default_projects_dir = cfg["projects_dir"]
     site_domain = cfg["site_domain"]
     port_api = cfg["port_api"]
 
@@ -167,12 +167,14 @@ def main():
         exts = set(inv_entry.get("ext_counts", {}).keys())
         has_code = bool(exts & CODE_EXTS)
         ovr = overrides.get(proj_name, {})
+        proj_root = inv_entry.get("source_dir") or default_projects_dir
+        proj_full = inv_entry.get("full_path") or os.path.join(proj_root, proj_name)
 
         if ovr:
             title = ovr.get("title") or proj_name
-            overview = ovr.get("overview") or f"Project files stored in `{os.path.join(projects_dir, proj_name)}`."
+            overview = ovr.get("overview") or f"Project files stored in `{proj_full}`."
             content = f"# {title}\n\n## Overview\n\n{overview}\n"
-            content += build_assets_markdown(proj_name, inv_entry, projects_dir, site_domain, port_api)
+            content += build_assets_markdown(proj_name, inv_entry, proj_root, site_domain, port_api)
             with open(doc_path, "w", encoding="utf-8") as out:
                 out.write(content)
             rebuilt_count += 1
@@ -180,9 +182,9 @@ def main():
 
         if not has_code:
             title = proj_name
-            overview = f"Reference files, media, and documentation stored in `{os.path.join(projects_dir, proj_name)}`."
+            overview = f"Reference files, media, and documentation stored in `{proj_full}`."
             content = f"# {title}\n\n## Overview\n\n{overview}\n"
-            content += build_assets_markdown(proj_name, inv_entry, projects_dir, site_domain, port_api)
+            content += build_assets_markdown(proj_name, inv_entry, proj_root, site_domain, port_api)
             content = strip_emojis(content)
             with open(doc_path, "w", encoding="utf-8") as out:
                 out.write(content)
@@ -206,7 +208,7 @@ def main():
                 # Strip broken relative links to LICENSE or CONTRIBUTING.md
                 existing = re.sub(r"\[([^\]]+)\]\((?:LICENSE|CONTRIBUTING\.md)\)", r"`\1`", existing)
                 existing = strip_emojis(existing)
-                content = existing.rstrip() + "\n\n---\n" + build_assets_markdown(proj_name, inv_entry, projects_dir, site_domain, port_api)
+                content = existing.rstrip() + "\n\n---\n" + build_assets_markdown(proj_name, inv_entry, proj_root, site_domain, port_api)
                 content = strip_emojis(content)
                 with open(doc_path, "w", encoding="utf-8") as out:
                     out.write(content)

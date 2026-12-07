@@ -66,4 +66,11 @@ src-tauri/resources/BenchBear/docs/*.md
 docs/internal/
 docs/proposals/
 
+# Repository rule files stay tracked even though the machine-wide excludes
+# file (~/.config/git/ignore) ignores AGENTS.md and .gemini/
+!AGENTS.md
+!.gemini/
+!.gemini/rules/
+!.gemini/rules/*
+
 

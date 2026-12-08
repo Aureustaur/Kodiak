@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.3.9] — 2026-12-08
+
+### Added
+
+- **Missions (`src-tauri/src/mission.rs`, `src-tauri/src/lib.rs`, `src-tauri/src/prompts.rs`, `src/main.ts`)**: Run a goal as a mission that works through the project planning documents one step at a time. A mission plans only its first step, then re-reads the documents and plans the next step after each step finishes, so it adapts when a step changes the list. It stops when no open items are left, and it keeps its record in `missions.json` so a restart continues it. The mission strip shows the goal, the step state, **Stop mission** while it runs and **Dismiss** when it is done, and the new `list_missions` command returns the stored records. A new `kodiak://mission-event` event carries each change to the window.
+- **Mission command line (`src-tauri/src/lib.rs`)**: The new `--mission "<goal>"`, `--max-steps N` and `--cruise` options start a mission from a script.
+
+### Changed
+
+- **Strict roadmap done match (`src-tauri/src/mission.rs`)**: A finished step marks a roadmap item done only when the step names every file the item names and its words cover at least 90 percent of the item's words. A later item about the same file therefore stays open, and the mission does not end early. Two tests cover the later same-file item and the other-file item.
+- **Repeat guard and empty-list stop (`src-tauri/src/lib.rs`)**: A step that repeats a finished step is rejected once, and the mission then stops. Finished items are marked in the document text and the open item count is checked, so the stop on an empty list is deterministic.
+- **Planner model (`src-tauri/src/pipeline.rs`)**: The planner sends the configured cloud model name instead of the fixed name `lumo`, which returned HTTP 404 on an Ollama endpoint.
+- **Mission strip header (`src/main.ts`)**: The header shows the mission goal instead of the planner's summary of step one, and falls back to the summary only when the goal is empty. The rest of the strip is unchanged.
+
 ## [1.3.8] — 2026-12-07
 
 ### Changed
@@ -465,7 +479,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Split Arch `PKGBUILD` producing `kodiak` and `kodiak-projectswiki` packages with dependency hooks (`python-mkdocs-material`, `python-requests`, `python-toml`).
 - Debian/Ubuntu `.deb` binary packages with `apt` dependency resolution.
 
-[Unreleased]: https://github.com/Aureustaur/Kodiak/compare/v1.3.0...HEAD
+[Unreleased]: https://github.com/Aureustaur/Kodiak/compare/v1.3.9...HEAD
+[1.3.9]: https://github.com/Aureustaur/Kodiak/compare/v1.3.8...v1.3.9
 [1.3.0]: https://github.com/Aureustaur/Kodiak/compare/v1.2.1...v1.3.0
 [1.2.1]: https://github.com/Aureustaur/Kodiak/compare/v1.2.0...v1.2.1
 [1.2.0]: https://github.com/Aureustaur/Kodiak/compare/v1.1.9...v1.2.0

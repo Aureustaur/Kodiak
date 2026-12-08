@@ -8,9 +8,9 @@ use std::process::Command;
 use std::time::Duration;
 
 pub const GITHUB_LATEST_RELEASE_URL: &str =
-    "https://api.github.com/repos/morganlowe/Kodiak/releases/latest";
+    "https://api.github.com/repos/Aureustaur/Kodiak/releases/latest";
 pub const ALLOWED_DOWNLOAD_PREFIX: &str =
-    "https://github.com/morganlowe/Kodiak/releases/download/";
+    "https://github.com/Aureustaur/Kodiak/releases/download/";
 pub const CURRENT_APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -724,49 +724,49 @@ mod tests {
         vec![
             ReleaseAssetInfo {
                 name: "kodiak-1.2.1-1-x86_64.pkg.tar.zst".to_string(),
-                download_url: "https://github.com/morganlowe/Kodiak/releases/download/v1.2.1/kodiak-1.2.1-1-x86_64.pkg.tar.zst".to_string(),
+                download_url: "https://github.com/Aureustaur/Kodiak/releases/download/v1.2.1/kodiak-1.2.1-1-x86_64.pkg.tar.zst".to_string(),
                 size: 4800000,
                 sha256: Some("a".repeat(64)),
                 is_companion_wiki: false,
             },
             ReleaseAssetInfo {
                 name: "kodiak-benchbear-1.3.1-1-x86_64.pkg.tar.zst".to_string(),
-                download_url: "https://github.com/morganlowe/Kodiak/releases/download/v1.3.1/kodiak-benchbear-1.3.1-1-x86_64.pkg.tar.zst".to_string(),
+                download_url: "https://github.com/Aureustaur/Kodiak/releases/download/v1.3.1/kodiak-benchbear-1.3.1-1-x86_64.pkg.tar.zst".to_string(),
                 size: 134000,
                 sha256: Some("b".repeat(64)),
                 is_companion_wiki: true,
             },
             ReleaseAssetInfo {
                 name: "kodiak_1.2.1-1_amd64.deb".to_string(),
-                download_url: "https://github.com/morganlowe/Kodiak/releases/download/v1.2.1/kodiak_1.2.1-1_amd64.deb".to_string(),
+                download_url: "https://github.com/Aureustaur/Kodiak/releases/download/v1.2.1/kodiak_1.2.1-1_amd64.deb".to_string(),
                 size: 4500000,
                 sha256: Some("c".repeat(64)),
                 is_companion_wiki: false,
             },
             ReleaseAssetInfo {
                 name: "kodiak-benchbear_1.3.1-1_amd64.deb".to_string(),
-                download_url: "https://github.com/morganlowe/Kodiak/releases/download/v1.3.1/kodiak-benchbear_1.3.1-1_amd64.deb".to_string(),
+                download_url: "https://github.com/Aureustaur/Kodiak/releases/download/v1.3.1/kodiak-benchbear_1.3.1-1_amd64.deb".to_string(),
                 size: 110000,
                 sha256: Some("d".repeat(64)),
                 is_companion_wiki: true,
             },
             ReleaseAssetInfo {
                 name: "Kodiak_1.2.1_amd64.AppImage".to_string(),
-                download_url: "https://github.com/morganlowe/Kodiak/releases/download/v1.2.1/Kodiak_1.2.1_amd64.AppImage".to_string(),
+                download_url: "https://github.com/Aureustaur/Kodiak/releases/download/v1.2.1/Kodiak_1.2.1_amd64.AppImage".to_string(),
                 size: 84000000,
                 sha256: Some("e".repeat(64)),
                 is_companion_wiki: false,
             },
             ReleaseAssetInfo {
                 name: "Kodiak_1.3.1_x64-with-benchbear-setup.exe".to_string(),
-                download_url: "https://github.com/morganlowe/Kodiak/releases/download/v1.3.1/Kodiak_1.3.1_x64-with-benchbear-setup.exe".to_string(),
+                download_url: "https://github.com/Aureustaur/Kodiak/releases/download/v1.3.1/Kodiak_1.3.1_x64-with-benchbear-setup.exe".to_string(),
                 size: 40000000,
                 sha256: Some("f".repeat(64)),
                 is_companion_wiki: false,
             },
             ReleaseAssetInfo {
                 name: "Kodiak_1.3.1_x64-without-benchbear-setup.exe".to_string(),
-                download_url: "https://github.com/morganlowe/Kodiak/releases/download/v1.3.1/Kodiak_1.3.1_x64-without-benchbear-setup.exe".to_string(),
+                download_url: "https://github.com/Aureustaur/Kodiak/releases/download/v1.3.1/Kodiak_1.3.1_x64-without-benchbear-setup.exe".to_string(),
                 size: 4200000,
                 sha256: Some("0".repeat(64)),
                 is_companion_wiki: false,

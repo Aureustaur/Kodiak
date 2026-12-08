@@ -6,7 +6,7 @@ use std::path::Path;
 use std::process::Command;
 use std::time::Duration;
 
-pub const GITHUB_REPO: &str = "morganlowe/BenchBear";
+pub const GITHUB_REPO: &str = "Aureustaur/BenchBear";
 pub const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -249,7 +249,7 @@ mod tests {
         let sample = json!({
             "tag_name": "v1.2.0",
             "name": "BenchBear v1.2.0",
-            "html_url": "https://github.com/morganlowe/BenchBear/releases/tag/v1.2.0",
+            "html_url": "https://github.com/Aureustaur/BenchBear/releases/tag/v1.2.0",
             "published_at": "2026-11-28T00:00:00Z",
             "body": "Added GitHub update checker and Final Cost calculator."
         });
@@ -261,7 +261,7 @@ mod tests {
         assert_eq!(res.release_name, "BenchBear v1.2.0");
         assert_eq!(
             res.release_url,
-            "https://github.com/morganlowe/BenchBear/releases/tag/v1.2.0"
+            "https://github.com/Aureustaur/BenchBear/releases/tag/v1.2.0"
         );
         assert!(res.release_notes.contains("Final Cost calculator"));
     }

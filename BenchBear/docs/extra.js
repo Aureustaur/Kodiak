@@ -1444,7 +1444,7 @@
         <div id="bb-update-body" style="font-size:0.9rem;color:#c2c6d0">Checking GitHub for updates...</div>
         <div class="bb-modal__footer">
           <button type="button" id="bb-update-recheck" class="bb-btn">Re-check Now</button>
-          <a id="bb-update-link" class="bb-btn" href="https://github.com/morganlowe/BenchBear/releases" target="_blank" rel="noopener">Open GitHub Releases</a>
+          <a id="bb-update-link" class="bb-btn" href="https://github.com/Aureustaur/BenchBear/releases" target="_blank" rel="noopener">Open GitHub Releases</a>
           <button type="button" class="bb-btn bb-btn--primary" onclick="document.getElementById('bb-update-dialog').close()">Close</button>
         </div>
       </dialog>
@@ -2824,7 +2824,7 @@
             const msg = document.createElement("span");
             msg.textContent = `Update available: ${info.latest_tag || info.latest_version} (installed v${info.current_version}). `;
             const a = document.createElement("a");
-            a.href = info.release_url || "https://github.com/morganlowe/BenchBear/releases";
+            a.href = info.release_url || "https://github.com/Aureustaur/BenchBear/releases";
             a.target = "_blank";
             a.rel = "noopener";
             a.textContent = "Open Release Page";

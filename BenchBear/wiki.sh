@@ -375,7 +375,7 @@ case "$cmd" in
         if [[ -x "$RUST_BIN" ]]; then
             "$RUST_BIN" --wiki-root "$WORKSPACE_DIR" --data-dir "$DATA_DIR" check-update "${@:2}"
         else
-            echo ":: [BenchBear] Binary not built yet; run './wiki.sh build-rust' or check https://github.com/morganlowe/BenchBear/releases"
+            echo ":: [BenchBear] Binary not built yet; run './wiki.sh build-rust' or check https://github.com/Aureustaur/BenchBear/releases"
         fi
         ;;
     update)

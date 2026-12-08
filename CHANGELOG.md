@@ -134,7 +134,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- **BenchBear v1.0.0 Rust Inventory, Locations, Suppliers, Costs & Barcode Engine Integration ([github.com/morganlowe/BenchBear](https://github.com/morganlowe/BenchBear), `ProjectsWiki/`)**:
+- **BenchBear v1.0.0 Rust Inventory, Locations, Suppliers, Costs & Barcode Engine Integration ([github.com/Aureustaur/BenchBear](https://github.com/Aureustaur/BenchBear), `ProjectsWiki/`)**:
   - Integrated the standalone **BenchBear** (`benchbear v1.0.0`) Rust engine into `ProjectsWiki/` (`ProjectsWiki/Cargo.toml`, `ProjectsWiki/Cargo.lock`, `ProjectsWiki/src/`, `ProjectsWiki/docs/inventory-hub.md`, `ProjectsWiki/docs/extra.js`, `ProjectsWiki/docs/extra.css`, `ProjectsWiki/app/wiki_app.py`, `ProjectsWiki/mcp/server.py`, `ProjectsWiki/mcp/README.md`).
   - **Portable SQLite Inventory & Markdown Sync**: `inventory.db` configured in `DELETE` journal mode with `FULL` synchronous writes, atomic `snapshot.json` mirroring, and regenerated category/location/supplier/valuation Markdown tables (`inventory/` and `docs/inventory/`).
   - **Locations, Suppliers, Costs & BOMs**: Structured bins (`area`, `rack`, `drawer`, `BIN:` barcodes), seeded and custom vendors, multi-supplier quotes, inventory valuation rollups, supplier-grouped low-stock reorder sheets, URL product scraper with packs/final-cost calculator and photo/pinout gallery picker, clickable part detail modals, and atomic project BOM stock deduction.
@@ -151,7 +151,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Added writable-directory detection (`_default_data_dir()`) falling back to `~/.local/share/kodiak/projectswiki-data` (Linux/macOS) or `%LOCALAPPDATA%\kodiak\projectswiki-data` (Windows) when `ProjectsWiki` lives under a read-only system install.
   - Updated `wiki_server.py` to resolve `WIKI_DIR` next to `sys.executable` when PyInstaller-frozen, guard `cargo build --release` on writable directories, pass `CREATE_NO_WINDOW` to `benchbear` on Windows, and clean up `inv_proc` cleanly when frozen `mkdocs.commands.serve` exits.
   - Updated `wiki.sh` `run_daemon_foreground()` to avoid calling `systemctl --user stop projects-wiki.service` inside systemd `ExecStart`, and made Markdown export errors non-fatal during `benchbear serve` when `ProjectsWiki` is read-only.
-- Updated package versions, UI labels, `README.md` (with links to `https://github.com/morganlowe/BenchBear`), and `CHANGELOG.md` to `v1.3.0`.
+- Updated package versions, UI labels, `README.md` (with links to `https://github.com/Aureustaur/BenchBear`), and `CHANGELOG.md` to `v1.3.0`.
 
 ### Packaging & CI
 
@@ -163,7 +163,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Optional GitHub Releases Update Checker & SHA-256 Verified Downloader (`src-tauri/src/updater.rs`, `src-tauri/src/config.rs`, `src-tauri/src/lib.rs`, `src/main.ts`)**:
   - Added opt-in `AppConfig.check_for_updates` (`false` by default) and `AppConfig.skipped_update_version` (`None` by default) so Kodiak makes zero unsolicited GitHub network calls unless enabled.
-  - Added backend module `updater.rs` and 5 Tauri commands (`check_for_updates`, `download_kodiak_update`, `open_update_download_dir`, `launch_downloaded_installer`, `skip_update_version`) querying `api.github.com/repos/morganlowe/Kodiak/releases/latest`, detecting host variant (`arch`, `debian`, `appimage`, `windows-with-wiki`, `windows-without-wiki`), validating release download URLs/filenames, verifying SHA-256 checksums via `sha2` before finalizing downloads into `~/Downloads/kodiak-updates/v<ver>/`, and generating copyable install commands (`sudo pacman -U ...` / `sudo dpkg -i ...`) without executing elevated package-manager commands.
+  - Added backend module `updater.rs` and 5 Tauri commands (`check_for_updates`, `download_kodiak_update`, `open_update_download_dir`, `launch_downloaded_installer`, `skip_update_version`) querying `api.github.com/repos/Aureustaur/Kodiak/releases/latest`, detecting host variant (`arch`, `debian`, `appimage`, `windows-with-wiki`, `windows-without-wiki`), validating release download URLs/filenames, verifying SHA-256 checksums via `sha2` before finalizing downloads into `~/Downloads/kodiak-updates/v<ver>/`, and generating copyable install commands (`sudo pacman -U ...` / `sudo dpkg -i ...`) without executing elevated package-manager commands.
   - Added the **Software Updates (GitHub Releases)** panel in Settings, a dismissible Workbench **Update Available** banner, a **Check for Updates** button and badge in About, and optional companion `kodiak-projectswiki` toggle on Arch/Debian.
   - Added 6 Rust unit tests in `updater::tests` covering semver comparison, platform asset selection, SHA-256 digest extraction, URL/filename safety validation, install command generation, and opt-in config defaults (`91` passing tests total).
 
@@ -459,18 +459,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Split Arch `PKGBUILD` producing `kodiak` and `kodiak-projectswiki` packages with dependency hooks (`python-mkdocs-material`, `python-requests`, `python-toml`).
 - Debian/Ubuntu `.deb` binary packages with `apt` dependency resolution.
 
-[Unreleased]: https://github.com/morganlowe/Kodiak/compare/v1.3.0...HEAD
-[1.3.0]: https://github.com/morganlowe/Kodiak/compare/v1.2.1...v1.3.0
-[1.2.1]: https://github.com/morganlowe/Kodiak/compare/v1.2.0...v1.2.1
-[1.2.0]: https://github.com/morganlowe/Kodiak/compare/v1.1.9...v1.2.0
-[1.1.9]: https://github.com/morganlowe/Kodiak/compare/v1.1.8...v1.1.9
-[1.1.8]: https://github.com/morganlowe/Kodiak/compare/v1.1.7...v1.1.8
-[1.1.7]: https://github.com/morganlowe/Kodiak/compare/v1.1.6...v1.1.7
-[1.1.6]: https://github.com/morganlowe/Kodiak/compare/v1.1.5...v1.1.6
-[1.1.5]: https://github.com/morganlowe/Kodiak/compare/v1.1.4...v1.1.5
-[1.1.4]: https://github.com/morganlowe/Kodiak/compare/v1.1.3...v1.1.4
-[1.1.3]: https://github.com/morganlowe/Kodiak/compare/v1.1.2...v1.1.3
-[1.1.2]: https://github.com/morganlowe/Kodiak/compare/v1.1.1...v1.1.2
-[1.1.1]: https://github.com/morganlowe/Kodiak/compare/v1.1.0...v1.1.1
-[1.1.0]: https://github.com/morganlowe/Kodiak/compare/v1.0.0...v1.1.0
-[1.0.0]: https://github.com/morganlowe/Kodiak/releases/tag/v1.0.0
+[Unreleased]: https://github.com/Aureustaur/Kodiak/compare/v1.3.0...HEAD
+[1.3.0]: https://github.com/Aureustaur/Kodiak/compare/v1.2.1...v1.3.0
+[1.2.1]: https://github.com/Aureustaur/Kodiak/compare/v1.2.0...v1.2.1
+[1.2.0]: https://github.com/Aureustaur/Kodiak/compare/v1.1.9...v1.2.0
+[1.1.9]: https://github.com/Aureustaur/Kodiak/compare/v1.1.8...v1.1.9
+[1.1.8]: https://github.com/Aureustaur/Kodiak/compare/v1.1.7...v1.1.8
+[1.1.7]: https://github.com/Aureustaur/Kodiak/compare/v1.1.6...v1.1.7
+[1.1.6]: https://github.com/Aureustaur/Kodiak/compare/v1.1.5...v1.1.6
+[1.1.5]: https://github.com/Aureustaur/Kodiak/compare/v1.1.4...v1.1.5
+[1.1.4]: https://github.com/Aureustaur/Kodiak/compare/v1.1.3...v1.1.4
+[1.1.3]: https://github.com/Aureustaur/Kodiak/compare/v1.1.2...v1.1.3
+[1.1.2]: https://github.com/Aureustaur/Kodiak/compare/v1.1.1...v1.1.2
+[1.1.1]: https://github.com/Aureustaur/Kodiak/compare/v1.1.0...v1.1.1
+[1.1.0]: https://github.com/Aureustaur/Kodiak/compare/v1.0.0...v1.1.0
+[1.0.0]: https://github.com/Aureustaur/Kodiak/releases/tag/v1.0.0

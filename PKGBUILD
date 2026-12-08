@@ -6,7 +6,7 @@ pkgver=$(sed -n 's/.*"version":[[:space:]]*"\([^"]*\)".*/\1/p' "${startdir}/src-
 pkgrel=1
 pkgdesc="Local-First AI Task Delegation Workbench"
 arch=('x86_64')
-url="https://github.com/morganlowe/Kodiak"
+url="https://github.com/Aureustaur/Kodiak"
 license=('Apache-2.0')
 makedepends=(
   'rust'

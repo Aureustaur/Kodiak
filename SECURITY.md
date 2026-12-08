@@ -13,7 +13,7 @@ Only the latest release receives security patches.
 
 If you discover a security vulnerability or bypass in Kodiak, please **do not open a public issue**.
 
-Report vulnerabilities privately via [GitHub Security Advisories](https://github.com/morganlowe/Kodiak/security/advisories/new).
+Report vulnerabilities privately via [GitHub Security Advisories](https://github.com/Aureustaur/Kodiak/security/advisories/new).
 
 ### High-Priority Surfaces
 

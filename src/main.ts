@@ -4750,7 +4750,7 @@ function renderSettingsTab(): string {
               : `<span class="badge badge--neutral">Not Checked</span>`
           }
         </div>
-        <span class="muted">Optional check against morganlowe/Kodiak releases with SHA-256 verification. Off by default.</span>
+        <span class="muted">Optional check against Aureustaur/Kodiak releases with SHA-256 verification. Off by default.</span>
       </div>
       <div style="display:flex; flex-direction:column; gap:0.7rem;">
         <label class="row-inline" style="cursor:pointer;">

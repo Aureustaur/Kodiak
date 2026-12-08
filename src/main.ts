@@ -2520,11 +2520,14 @@ function renderMissionStrip(): string {
     ? `<div class="mission-strip__note">${escapeHtml(record.note.trim())}</div>`
     : "";
 
+  // The header names the whole mission, not the planner's summary of step one.
+  const headerText = record.goal?.trim() || record.summary;
+
   return `
     <section class="mission-strip ${stopped ? "is-failed" : finished ? "is-done" : ""}" aria-label="Mission progress">
       <div class="mission-strip__head">
         <span class="mission-strip__label">Mission</span>
-        <span class="mission-strip__summary" title="${escapeHtml(record.summary)}">${escapeHtml(record.summary)}</span>
+        <span class="mission-strip__summary" title="${escapeHtml(headerText)}">${escapeHtml(headerText)}</span>
         <span class="mission-strip__count">${doneCount} done${record.max_steps ? ` · limit ${record.max_steps}` : ""}</span>
         <span class="mission-strip__state">${escapeHtml(headline)}</span>
         <div class="mission-strip__actions">

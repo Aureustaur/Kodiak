@@ -7,6 +7,7 @@ pub mod history;
 pub mod inbox;
 pub mod memory;
 pub mod migration;
+pub mod mission;
 pub mod pipeline;
 pub mod prompts;
 pub mod queue;
@@ -61,6 +62,8 @@ pub struct AppState {
     pub cruise_control: AtomicBool,
     /// Multi-task queue manager and VRAM serialization mutex (§2.1 Slice 2)
     pub queue: Arc<queue::QueueManager>,
+    /// Missions that plan one queue step at a time
+    pub missions: Arc<mission::MissionManager>,
     /// Cooperative cancellation flag for direct iterative runs
     pub active_cancel: AtomicBool,
 }
@@ -71,6 +74,7 @@ impl Default for AppState {
             config: Mutex::new(AppConfig::default()),
             cruise_control: AtomicBool::new(false),
             queue: Arc::new(queue::QueueManager::new()),
+            missions: Arc::new(mission::MissionManager::new()),
             active_cancel: AtomicBool::new(false),
         }
     }
@@ -3026,6 +3030,368 @@ fn enqueue_task(
     Ok(item)
 }
 
+#[derive(Debug, Clone, Serialize)]
+pub struct MissionStartResult {
+    pub mission_id: String,
+    pub summary: String,
+    pub note: Option<String>,
+    pub doc_paths: Vec<String>,
+    pub items: Vec<queue::QueueItem>,
+}
+
+/// Stops a mission and writes the reason where the user can see it.
+fn stop_mission(state: &AppState, mission_id: &str, reason: &str) {
+    state.missions.mutate(mission_id, |record| {
+        if record.status != mission::MissionStatus::Active {
+            return;
+        }
+        record.status = mission::MissionStatus::Stopped;
+        record.planning = false;
+        record.note = Some(reason.to_string());
+    });
+}
+
+/// Marks a mission as complete because the planner found no work left.
+fn finish_mission(state: &AppState, mission_id: &str, note: Option<&str>) {
+    state.missions.mutate(mission_id, |record| {
+        record.status = mission::MissionStatus::Completed;
+        record.planning = false;
+        if let Some(note) = note.filter(|n| !n.trim().is_empty()) {
+            record.note = Some(note.trim().to_string());
+        }
+    });
+}
+
+/// Queues one mission step and records it on the mission.
+fn enqueue_mission_step(
+    state: &AppState,
+    record: &mission::MissionRecord,
+    step: &mission::MissionStepPlan,
+    index: usize,
+) -> Result<queue::QueueItem, String> {
+    let prompt = mission::build_step_prompt(&record.goal, &record.summary, step, index);
+    let link = queue::MissionLink {
+        mission_id: record.mission_id.clone(),
+        step: index,
+        // The mission plans one step at a time, so the total is not known yet.
+        total: 0,
+        title: step.title.trim().to_string(),
+        summary: record.summary.clone(),
+        goal: record.goal.clone(),
+    };
+    // Every step waits for the earlier step in the same repository, so the user
+    // stays in control of each approval before the next step starts.
+    let item = state
+        .queue
+        .enqueue_mission_step(prompt, record.project_root.clone(), true, link)?;
+    state.missions.mutate(&record.mission_id, |mission| {
+        mission.steps.push(mission::MissionStepRecord {
+            step: index,
+            title: step.title.trim().to_string(),
+            source: step.source.clone(),
+            queue_id: Some(item.queue_id.clone()),
+            status: "queued".to_string(),
+            note: None,
+        });
+        mission.planning = false;
+    });
+    Ok(item)
+}
+
+/// Plans the next step of a mission from the documents as they are now, then
+/// queues it. Stops the mission when the planner finds no work left.
+async fn plan_next_mission_step(app: AppHandle, mission_id: String) {
+    let state = app.state::<AppState>();
+    let Some(record) = state.missions.claim(&mission_id) else {
+        return;
+    };
+    mission::emit_missions(Some(&app), &state.missions.get_all());
+
+    let cfg = match state.config.lock() {
+        Ok(c) => c.clone(),
+        Err(e) => {
+            stop_mission(
+                &state,
+                &mission_id,
+                &format!("Could not read the settings: {e}"),
+            );
+            mission::emit_missions(Some(&app), &state.missions.get_all());
+            return;
+        }
+    };
+    let root = PathBuf::from(&record.project_root);
+    if !root.is_dir() {
+        stop_mission(
+            &state,
+            &mission_id,
+            "The project folder is gone. The mission stopped.",
+        );
+        mission::emit_missions(Some(&app), &state.missions.get_all());
+        return;
+    }
+
+    let docs = mission::collect_docs(&root, &record.doc_paths);
+    let done = mission::done_steps(&record);
+    let index = record.steps.len() + 1;
+    let planner_prompt = mission::build_next_step_prompt(
+        &record.goal,
+        &record.summary,
+        &docs,
+        &done,
+        index,
+        record.max_steps,
+    );
+
+    let reply = pipeline::call_lumo_chat(
+        &cfg,
+        "mission",
+        prompts::MISSION_SYSTEM_PROMPT,
+        &planner_prompt,
+    )
+    .await;
+    let plan = match reply {
+        Ok(raw) => match mission::parse_next_step(&raw) {
+            Ok(plan) => plan,
+            Err(err) => {
+                let reason = format!("Could not plan step {index}: {err}");
+                stop_mission(&state, &mission_id, &reason);
+                mission::emit_missions(Some(&app), &state.missions.get_all());
+                return;
+            }
+        },
+        Err(err) => {
+            let reason = format!("Could not plan step {index}: {err}");
+            stop_mission(&state, &mission_id, &reason);
+            mission::emit_missions(Some(&app), &state.missions.get_all());
+            return;
+        }
+    };
+
+    // The user may have stopped the mission while the planner was working.
+    let still_active = state.missions.get(&mission_id).is_some_and(|r| {
+        r.status == mission::MissionStatus::Active && r.planning
+    });
+    if !still_active {
+        return;
+    }
+
+    let Some(step) = plan.step else {
+        let reason = plan
+            .note
+            .as_deref()
+            .map(str::trim)
+            .filter(|n| !n.is_empty())
+            .unwrap_or("The planner found no work left on the list.");
+        finish_mission(&state, &mission_id, Some(reason));
+        append_journal_note(
+            "mission",
+            "mission_complete",
+            &format!("mission={} steps={}", mission_id, record.steps.len()),
+        );
+        mission::emit_missions(Some(&app), &state.missions.get_all());
+        return;
+    };
+
+    match enqueue_mission_step(&state, &record, &step, index) {
+        Ok(_) => {
+            append_journal_note(
+                "mission",
+                "mission_step_planned",
+                &format!("mission={} step={}", mission_id, index),
+            );
+            queue::emit_queue_updated(Some(&app), &state.queue.get_items());
+            mission::emit_missions(Some(&app), &state.missions.get_all());
+        }
+        Err(err) => {
+            stop_mission(
+                &state,
+                &mission_id,
+                &format!("Could not queue step {index}: {err}"),
+            );
+            mission::emit_missions(Some(&app), &state.missions.get_all());
+        }
+    }
+}
+
+/// Starts a mission: plans the first step from the prompt and the project's own
+/// planning documents, then queues it. Each later step is planned after the
+/// earlier one finishes, so the mission follows the list as it changes and stops
+/// when the list is empty. Every step runs through the normal pipeline with the
+/// normal approval rules.
+#[tauri::command]
+async fn start_mission(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    prompt: String,
+    project_root: Option<String>,
+    doc_paths: Option<Vec<String>>,
+    max_steps: Option<usize>,
+) -> Result<MissionStartResult, String> {
+    let goal = prompt.trim().to_string();
+    if goal.is_empty() {
+        return Err("Enter a prompt for the mission.".to_string());
+    }
+    let resolved_root = match project_root {
+        Some(r) if !r.trim().is_empty() => r,
+        _ => {
+            let cfg = state.config.lock().map_err(|e| e.to_string())?;
+            resolve_active_project_root(&cfg)?
+                .to_string_lossy()
+                .to_string()
+        }
+    };
+    let cfg = state.config.lock().map_err(|e| e.to_string())?.clone();
+    let root = PathBuf::from(&resolved_root);
+    if !root.is_dir() {
+        return Err(format!("Project folder not found: {resolved_root}"));
+    }
+
+    let requested_docs = doc_paths.unwrap_or_default();
+    let limit = mission::clamp_max_steps(max_steps);
+    let mission_id = format!("m-{}", Utc::now().timestamp_millis());
+    let now = Utc::now().to_rfc3339();
+
+    // The first step is planned here. Every later step is planned after the
+    // earlier one finishes, from the documents as they are at that time.
+    state.missions.insert(mission::MissionRecord {
+        mission_id: mission_id.clone(),
+        goal: goal.clone(),
+        summary: goal.clone(),
+        project_root: resolved_root.clone(),
+        doc_paths: requested_docs.clone(),
+        max_steps: limit,
+        status: mission::MissionStatus::Active,
+        steps: Vec::new(),
+        note: None,
+        created_at: now.clone(),
+        updated_at: now,
+        planning: true,
+    });
+
+    let docs = mission::collect_docs(&root, &requested_docs);
+    let doc_paths_used: Vec<String> = docs.iter().map(|d| d.path.clone()).collect();
+    let planner_prompt = mission::build_next_step_prompt(&goal, "", &docs, &[], 1, limit);
+
+    let reply = pipeline::call_lumo_chat(
+        &cfg,
+        "mission",
+        prompts::MISSION_SYSTEM_PROMPT,
+        &planner_prompt,
+    )
+    .await;
+    let plan = match reply {
+        Ok(raw) => match mission::parse_next_step(&raw) {
+            Ok(plan) => plan,
+            Err(err) => {
+                let reason = format!("Could not plan the first step: {err}");
+                stop_mission(&state, &mission_id, &reason);
+                mission::emit_missions(Some(&app), &state.missions.get_all());
+                return Err(reason);
+            }
+        },
+        Err(err) => {
+            let reason = format!("Could not plan the first step: {err}");
+            stop_mission(&state, &mission_id, &reason);
+            mission::emit_missions(Some(&app), &state.missions.get_all());
+            return Err(reason);
+        }
+    };
+
+    let summary = if plan.summary.trim().is_empty() {
+        goal.clone()
+    } else {
+        plan.summary.trim().to_string()
+    };
+    let noted = plan
+        .note
+        .clone()
+        .map(|n| n.trim().to_string())
+        .filter(|n| !n.is_empty());
+
+    let Some(step) = plan.step else {
+        let reason = noted
+            .clone()
+            .unwrap_or_else(|| "The planner found no work left on the list.".to_string());
+        state.missions.mutate(&mission_id, |record| {
+            record.summary = summary.clone();
+        });
+        finish_mission(&state, &mission_id, Some(&reason));
+        append_journal_note(
+            "mission",
+            "mission_empty",
+            &format!("mission={} docs={}", mission_id, doc_paths_used.join(",")),
+        );
+        mission::emit_missions(Some(&app), &state.missions.get_all());
+        return Err(format!("Nothing to do: {reason}"));
+    };
+
+    let record = match state.missions.mutate(&mission_id, |record| {
+        record.summary = summary.clone();
+    }) {
+        Some(record) => record,
+        None => return Err("The mission record could not be saved.".to_string()),
+    };
+
+    let item = match enqueue_mission_step(&state, &record, &step, 1) {
+        Ok(item) => item,
+        Err(err) => {
+            stop_mission(
+                &state,
+                &mission_id,
+                &format!("Could not queue the first step: {err}"),
+            );
+            mission::emit_missions(Some(&app), &state.missions.get_all());
+            return Err(err);
+        }
+    };
+
+    append_journal_note(
+        "mission",
+        "mission_started",
+        &format!(
+            "mission={} docs={} step={}",
+            mission_id,
+            doc_paths_used.join(","),
+            step.title.trim()
+        ),
+    );
+    queue::emit_queue_updated(Some(&app), &state.queue.get_items());
+    mission::emit_missions(Some(&app), &state.missions.get_all());
+
+    Ok(MissionStartResult {
+        mission_id,
+        summary,
+        note: noted,
+        doc_paths: doc_paths_used,
+        items: vec![item],
+    })
+}
+
+#[tauri::command]
+fn cancel_mission(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    mission_id: String,
+) -> Result<usize, String> {
+    let changed = state.queue.cancel_mission(&mission_id);
+    // A planner call that is still running must not queue another step.
+    state.missions.mutate(&mission_id, |record| {
+        if record.status == mission::MissionStatus::Active {
+            record.status = mission::MissionStatus::Cancelled;
+            record.note = Some("You stopped this mission.".to_string());
+        }
+        record.planning = false;
+    });
+    queue::emit_queue_updated(Some(&app), &state.queue.get_items());
+    mission::emit_missions(Some(&app), &state.missions.get_all());
+    Ok(changed)
+}
+
+#[tauri::command]
+fn list_missions(state: State<'_, AppState>) -> Result<Vec<mission::MissionRecord>, String> {
+    Ok(state.missions.get_all())
+}
+
 #[tauri::command]
 fn get_queue_items(state: State<'_, AppState>) -> Result<Vec<queue::QueueItem>, String> {
     Ok(state.queue.get_items())
@@ -3374,6 +3740,39 @@ async fn execute_queued_pipeline(app: AppHandle, queue_id: String) {
             );
         }
     }
+
+    // Mission guard: one failed step stops the mission, so later steps never
+    // build on a broken base. The cause stays visible on the mission.
+    if let Some(link) = state.queue.get_item(&queue_id).and_then(|i| i.mission) {
+        let failed_step = state
+            .queue
+            .get_item(&queue_id)
+            .filter(|i| i.status == queue::QueueItemStatus::Failed)
+            .map(|i| i.mission.map(|m| m.step).unwrap_or(0))
+            .unwrap_or(0);
+        if failed_step > 0 {
+            let reason = format!(
+                "Mission stopped: step {failed_step} did not finish. Review it, then start the remaining work again."
+            );
+            let stopped = state
+                .queue
+                .stop_mission_after_failure(&link.mission_id, &reason);
+            stop_mission(&state, &link.mission_id, &reason);
+            append_journal_note(
+                "mission",
+                "mission_stopped",
+                &format!(
+                    "mission={} failed_step={} stopped_steps={}",
+                    link.mission_id, failed_step, stopped
+                ),
+            );
+        } else {
+            // Keep the mission strip in step with the queue after each step.
+            state.missions.sync_from_queue(&state.queue.get_items());
+        }
+        mission::emit_missions(Some(&app), &state.missions.get_all());
+    }
+
     queue::emit_queue_updated(Some(&app), &state.queue.get_items());
 }
 
@@ -3393,6 +3792,66 @@ async fn start_background_queue_worker(app: AppHandle) {
         });
         if is_running {
             continue;
+        }
+
+        // Missions plan one step at a time. Read the live queue status first, then
+        // plan the next step, stop, or finish the mission from its last step.
+        state.missions.sync_from_queue(&items);
+        for record in state.missions.get_all() {
+            if record.status != mission::MissionStatus::Active || record.planning {
+                continue;
+            }
+            let Some(last) = record.steps.last() else {
+                continue;
+            };
+            match last.status.as_str() {
+                "completed" => {
+                    if record.steps.len() >= record.max_steps {
+                        finish_mission(
+                            &state,
+                            &record.mission_id,
+                            Some(&format!(
+                                "The mission reached its limit of {} steps. Start it again to keep going.",
+                                record.max_steps
+                            )),
+                        );
+                        mission::emit_missions(Some(&app), &state.missions.get_all());
+                    } else {
+                        let app_handle = app.clone();
+                        let mission_id = record.mission_id.clone();
+                        tauri::async_runtime::spawn(async move {
+                            plan_next_mission_step(app_handle, mission_id).await;
+                        });
+                    }
+                }
+                "failed" => {
+                    let reason = format!(
+                        "Mission stopped: step {} did not finish. Review it, then start the remaining work again.",
+                        last.step
+                    );
+                    let stopped = state.queue.stop_mission_after_failure(&record.mission_id, &reason);
+                    stop_mission(&state, &record.mission_id, &reason);
+                    append_journal_note(
+                        "mission",
+                        "mission_stopped",
+                        &format!(
+                            "mission={} failed_step={} stopped_steps={}",
+                            record.mission_id, last.step, stopped
+                        ),
+                    );
+                    queue::emit_queue_updated(Some(&app), &state.queue.get_items());
+                    mission::emit_missions(Some(&app), &state.missions.get_all());
+                }
+                "cancelled" => {
+                    stop_mission(
+                        &state,
+                        &record.mission_id,
+                        "A step was stopped, so the mission stopped.",
+                    );
+                    mission::emit_missions(Some(&app), &state.missions.get_all());
+                }
+                _ => {}
+            }
         }
 
         let mut target_id = None;
@@ -3510,6 +3969,7 @@ pub fn run() {
         config: Mutex::new(initial_cfg),
         cruise_control: AtomicBool::new(false),
         queue: Arc::new(queue::QueueManager::new()),
+        missions: Arc::new(mission::MissionManager::new()),
         active_cancel: AtomicBool::new(false),
     };
 
@@ -3582,6 +4042,9 @@ pub fn run() {
             apply_hardware_recommended_models,
             enqueue_task,
             get_queue_items,
+            start_mission,
+            cancel_mission,
+            list_missions,
             cancel_queue_item,
             remove_queue_item,
             reorder_queue_item,

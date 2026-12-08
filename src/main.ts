@@ -93,6 +93,48 @@ interface QueueItem {
   approved_cards_count: number;
   denied_cards_count: number;
   error: string | null;
+  mission?: QueueMissionLink | null;
+}
+
+interface QueueMissionLink {
+  mission_id: string;
+  step: number;
+  total: number;
+  title: string;
+  summary: string;
+  goal?: string;
+}
+
+interface MissionStep {
+  step: number;
+  title: string;
+  source: string | null;
+  queue_id: string | null;
+  status: string;
+  note: string | null;
+}
+
+interface MissionRecord {
+  mission_id: string;
+  goal: string;
+  summary: string;
+  project_root: string;
+  doc_paths: string[];
+  max_steps: number;
+  status: "active" | "completed" | "stopped" | "cancelled";
+  steps: MissionStep[];
+  note: string | null;
+  created_at: string;
+  updated_at: string;
+  planning: boolean;
+}
+
+interface MissionStartResult {
+  mission_id: string;
+  summary: string;
+  note: string | null;
+  doc_paths: string[];
+  items: QueueItem[];
 }
 
 interface QueueEvent {
@@ -709,6 +751,10 @@ interface AppState {
   queueItems: QueueItem[];
   queueDrawerOpen: boolean;
   queueWaitForApproval: boolean;
+  missionMode: boolean;
+  missionMaxSteps: number;
+  missionId: string | null;
+  missions: MissionRecord[];
   queueDrawerTab: "queue" | "inbox";
   unifiedInbox: UnifiedInboxResponse | null;
   selectedInboxCardIds: string[];
@@ -781,6 +827,10 @@ const state: AppState = {
   queueItems: [],
   queueDrawerOpen: false,
   queueWaitForApproval: true,
+  missionMode: false,
+  missionMaxSteps: 8,
+  missionId: null,
+  missions: [],
   queueDrawerTab: "queue",
   unifiedInbox: null,
   selectedInboxCardIds: [],
@@ -1998,7 +2048,7 @@ async function openCreateProjectModal(
 
 async function refreshAllState(): Promise<void> {
   try {
-    const [cfg, cruise, health, hist, journal, mems, hwProfile, qItems, uInbox, pDash] = await Promise.all([
+    const [cfg, cruise, health, hist, journal, mems, hwProfile, qItems, missionList, uInbox, pDash] = await Promise.all([
       invoke<AppConfig>("get_config"),
       invoke<boolean>("get_cruise_control"),
       invoke<HealthStatus>("check_health"),
@@ -2007,6 +2057,7 @@ async function refreshAllState(): Promise<void> {
       invoke<MemoryEntry[]>("get_memories"),
       invoke<HardwareProfile>("get_hardware_profile").catch(() => null),
       invoke<QueueItem[]>("get_queue_items").catch(() => []),
+      invoke<MissionRecord[]>("list_missions").catch(() => []),
       invoke<UnifiedInboxResponse>("get_unified_inbox").catch(() => null),
       invoke<MultiProjectDashboardResponse>("get_project_dashboard").catch(() => null),
     ]);
@@ -2043,7 +2094,16 @@ async function refreshAllState(): Promise<void> {
     state.journal = journal;
     state.memories = mems;
     if (hwProfile) state.hardwareProfile = hwProfile;
-    if (qItems) state.queueItems = qItems;
+    if (qItems) {
+      state.queueItems = qItems;
+    }
+    state.missions = missionList;
+    if (!state.missionId) {
+      // Show the mission strip again after a restart: adopt the mission that is
+      // still running.
+      const runningMission = missionList.find((m) => m.status === "active");
+      if (runningMission) state.missionId = runningMission.mission_id;
+    }
     if (uInbox) state.unifiedInbox = uInbox;
     if (pDash) state.dashboardData = pDash;
 
@@ -2346,12 +2406,151 @@ function renderTurnActivity(open: boolean): string {
       </section>`;
 }
 
+function activeMission(): MissionRecord | null {
+  if (!state.missionId) return null;
+  return state.missions.find((m) => m.mission_id === state.missionId) ?? null;
+}
+
+function missionStatusLabel(status: string): string {
+  switch (status) {
+    case "queued":
+      return "Queued";
+    case "waiting_for_dependency":
+      return "Waiting";
+    case "interpreting":
+      return "Reading";
+    case "local_working":
+      return "Working";
+    case "verifying":
+      return "Checking";
+    case "waiting_approval":
+      return "Needs you";
+    case "completed":
+      return "Done";
+    case "failed":
+      return "Failed";
+    case "cancelled":
+      return "Stopped";
+    default:
+      return status;
+  }
+}
+
+/// The queue item is the live source for a step that is still in the queue.
+function missionStepLiveStatus(step: MissionStep): string {
+  if (!step.queue_id) return step.status;
+  return state.queueItems.find((q) => q.queue_id === step.queue_id)?.status ?? step.status;
+}
+
+function renderMissionStrip(): string {
+  const record = activeMission();
+  if (!record) return "";
+  const steps = record.steps;
+  const statusOf = (s: MissionStep) => missionStepLiveStatus(s);
+  const doneCount = steps.filter((s) => statusOf(s) === "completed").length;
+  const running = steps.some((s) => {
+    const st = statusOf(s);
+    return st === "interpreting" || st === "local_working" || st === "verifying";
+  });
+  const needsYou = steps.some((s) => statusOf(s) === "waiting_approval");
+  const waiting = steps.some((s) => {
+    const st = statusOf(s);
+    return st === "queued" || st === "waiting_for_dependency";
+  });
+  const stopped = record.status === "stopped" || record.status === "cancelled";
+  const finished = record.status === "completed";
+  const headline = finished
+    ? "Mission complete"
+    : record.status === "cancelled"
+    ? "Mission cancelled"
+    : stopped
+    ? "Mission stopped"
+    : record.planning
+    ? "Planning the next step"
+    : needsYou
+    ? "Waiting for your approval"
+    : running
+    ? "Working through the steps"
+    : waiting
+    ? "Queued"
+    : "Planning the next step";
+
+  const rows = steps
+    .map((step) => {
+      const status = statusOf(step);
+      const stateClass =
+        status === "completed"
+          ? "is-done"
+          : status === "failed"
+          ? "is-failed"
+          : status === "cancelled"
+          ? "is-stopped"
+          : status === "waiting_approval"
+          ? "is-needs"
+          : running && (status === "interpreting" || status === "local_working" || status === "verifying")
+          ? "is-active"
+          : "";
+      const queueItem = step.queue_id
+        ? state.queueItems.find((q) => q.queue_id === step.queue_id)
+        : undefined;
+      const open = queueItem?.task_id
+        ? `<button type="button" class="mission-step__open btn btn--sm" data-task-id="${escapeHtml(queueItem.task_id)}">View</button>`
+        : "";
+      const note = step.note?.trim() ? ` title="${escapeHtml(step.note.trim())}"` : "";
+      return `
+        <li class="mission-step ${stateClass}"${note}>
+          <span class="mission-step__num">${step.step}</span>
+          <span class="mission-step__title">${escapeHtml(step.title)}</span>
+          <span class="mission-step__status">${escapeHtml(missionStatusLabel(status))}</span>
+          ${open}
+        </li>`;
+    })
+    .join("");
+
+  const planningRow =
+    !finished && !stopped && (steps.length === 0 || record.planning)
+      ? `<li class="mission-step is-active">
+          <span class="mission-step__num">${steps.length + 1}</span>
+          <span class="mission-step__title">Planning the next step from the project documents</span>
+          <span class="mission-step__status">Planning</span>
+        </li>`
+      : "";
+
+  const note = record.note?.trim()
+    ? `<div class="mission-strip__note">${escapeHtml(record.note.trim())}</div>`
+    : "";
+
+  return `
+    <section class="mission-strip ${stopped ? "is-failed" : finished ? "is-done" : ""}" aria-label="Mission progress">
+      <div class="mission-strip__head">
+        <span class="mission-strip__label">Mission</span>
+        <span class="mission-strip__summary" title="${escapeHtml(record.summary)}">${escapeHtml(record.summary)}</span>
+        <span class="mission-strip__count">${doneCount} done${record.max_steps ? ` · limit ${record.max_steps}` : ""}</span>
+        <span class="mission-strip__state">${escapeHtml(headline)}</span>
+        <div class="mission-strip__actions">
+          ${
+            finished || stopped
+              ? `<button type="button" id="mission-dismiss-btn" class="btn btn--sm">Dismiss</button>`
+              : `<button type="button" id="mission-stop-btn" class="btn btn--sm btn--bad">Stop mission</button>`
+          }
+        </div>
+      </div>
+      <ol class="mission-steps">${rows}${planningRow}</ol>
+      ${note}
+    </section>`;
+}
+
 function renderPendingTurn(): string {
   const active =
     state.queueItems.find(
       (q) => q.status === "interpreting" || q.status === "local_working" || q.status === "verifying"
     ) ?? state.queueItems.find((q) => q.status === "queued");
-  const prompt = active?.prompt ?? "";
+  const prompt = active?.mission
+    ? active.mission.goal?.trim() || active.mission.summary
+    : active?.prompt ?? "";
+  const missionLine = active?.mission
+    ? `<div class="turn-mission">Step ${active.mission.step}${active.mission.total ? ` of ${active.mission.total}` : ""} · ${escapeHtml(active.mission.title)}</div>`
+    : "";
   const statusText =
     active?.status === "queued"
       ? "Queued behind an earlier task"
@@ -2378,6 +2577,7 @@ function renderPendingTurn(): string {
           <span class="badge badge--ok">Kodiak</span>
           <span class="muted">${statusText}</span>
         </div>
+        ${missionLine}
         ${renderTurnActivity(active?.status !== "queued")}
         <div id="live-draft-host">${state.liveDraft ? liveDraftHtml() : ""}</div>
       </div>
@@ -2429,7 +2629,7 @@ function renderComposer(task: TaskRecord | null): string {
 
   const sendButton = isFollowUp
     ? `<button type="button" id="continue-round-btn" class="btn btn--primary composer-send" data-task-id="${escapeHtml(task!.task_id)}" ${busy || activeTask ? "disabled" : ""}>${activeTask ? "Running..." : "Send"}</button>`
-    : `<button type="button" id="run-pipeline-btn" class="btn btn--primary composer-send" ${busy || noProject ? "disabled" : ""}>${busy ? "Running..." : cfg.dry_run ? "Run dry" : "Send"}</button>`;
+    : `<button type="button" id="run-pipeline-btn" class="btn btn--primary composer-send" ${busy || noProject ? "disabled" : ""}>${busy ? "Running..." : state.missionMode ? "Start mission" : cfg.dry_run ? "Run dry" : "Send"}</button>`;
 
   return `
     <section class="composer-dock" aria-label="Message composer">
@@ -2448,6 +2648,21 @@ function renderComposer(task: TaskRecord | null): string {
             <input type="checkbox" id="wb-auto-repair-toggle" ${cfg.auto_repair_enabled ? "checked" : ""} />
             Auto-repair (${cfg.max_auto_repair_rounds ?? 2})
           </label>
+          ${
+            isFollowUp
+              ? ""
+              : `<label class="composer-toggle" title="Split this prompt into steps. Kodiak works through the roadmap or task list in the project, one step at a time, and stops when the steps are done or need you.">
+                   <input type="checkbox" id="wb-mission-toggle" ${state.missionMode ? "checked" : ""} />
+                   Run to the end
+                 </label>
+                 ${
+                   state.missionMode
+                     ? `<label class="composer-steps" title="Maximum number of steps for this mission">Steps
+                          <input type="number" id="wb-mission-steps" class="composer-steps__input" min="1" max="20" value="${state.missionMaxSteps}" />
+                        </label>`
+                     : ""
+                 }`
+          }
           <span class="composer-model" title="Cloud planner, fast local indexer, and local coder">${escapeHtml(cfg.cloud_model)} / ${escapeHtml(cfg.fast_model)} / ${escapeHtml(cfg.coder_model)}</span>
         </div>
         <div class="composer-actions">
@@ -2608,6 +2823,7 @@ function renderWorkbenchTab(): string {
           </div>`
         : ""
     }
+    ${renderMissionStrip()}
     ${
       task
         ? renderTaskResults(task)
@@ -6007,9 +6223,10 @@ function renderQueueDrawer(): string {
                   ${canRemove ? `<button type="button" class="btn btn--sm queue-remove-btn" data-queue-id="${escapeHtml(item.queue_id)}" title="Remove from queue list">Remove</button>` : ""}
                 </div>
               </div>
-              <div class="queue-item-card__prompt">${escapeHtml(item.prompt)}</div>
+              <div class="queue-item-card__prompt">${escapeHtml(item.mission ? item.mission.title : item.prompt)}</div>
               <div class="queue-item-card__meta">
                 <span><strong>${escapeHtml(projName)}</strong></span>
+                ${item.mission ? `<span class="badge badge--neutral" title="${escapeHtml(item.mission.summary)}">Mission step ${item.mission.step}/${item.mission.total}</span>` : ""}
                 ${item.task_id ? `<span class="mono" style="font-size:0.72rem;">${escapeHtml(item.task_id)}</span>` : ""}
               </div>
               ${item.error ? `<div class="banner banner--error" style="padding:0.4rem 0.6rem; font-size:0.75rem; margin-top:0.25rem;">${escapeHtml(item.error)}</div>` : ""}
@@ -7385,8 +7602,57 @@ function bindEvents(): void {
   document.getElementById("return-workbench-btn")?.addEventListener("click", exitReadOnly);
 
   // Run pipeline / enqueue task asynchronously without blocking prompt input (§2.1 Slice 2)
+  document.getElementById("wb-mission-toggle")?.addEventListener("change", (ev) => {
+    const draft = document.getElementById("task-prompt-input") as HTMLTextAreaElement | null;
+    if (draft) state.promptText = draft.value;
+    state.missionMode = (ev.currentTarget as HTMLInputElement).checked;
+    renderApp();
+    const next = document.getElementById("task-prompt-input") as HTMLTextAreaElement | null;
+    if (next) {
+      next.focus();
+      next.setSelectionRange(next.value.length, next.value.length);
+    }
+  });
+
+  document.getElementById("wb-mission-steps")?.addEventListener("change", (ev) => {
+    const draft = document.getElementById("task-prompt-input") as HTMLTextAreaElement | null;
+    if (draft) state.promptText = draft.value;
+    const raw = Number((ev.currentTarget as HTMLInputElement).value);
+    state.missionMaxSteps = Number.isFinite(raw)
+      ? Math.min(20, Math.max(1, Math.round(raw)))
+      : 8;
+    renderApp();
+  });
+
+  document.getElementById("mission-stop-btn")?.addEventListener("click", async () => {
+    if (!state.missionId) return;
+    try {
+      const changed = await invoke<number>("cancel_mission", { missionId: state.missionId });
+      state.uiBannerInfo = `Mission stopped (${changed} step${changed === 1 ? "" : "s"} cancelled).`;
+      state.queueItems = await invoke<QueueItem[]>("get_queue_items");
+      state.missions = await invoke<MissionRecord[]>("list_missions").catch(() => state.missions);
+      renderApp();
+    } catch (err) {
+      state.uiBannerError = `Could not stop the mission: ${String(err)}`;
+      renderApp();
+    }
+  });
+
+  document.getElementById("mission-dismiss-btn")?.addEventListener("click", () => {
+    state.missionId = null;
+    renderApp();
+  });
+
+  document.querySelectorAll<HTMLElement>(".mission-step__open").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const taskId = btn.getAttribute("data-task-id");
+      if (taskId) openTaskReadOnly(taskId);
+    });
+  });
+
   document.getElementById("run-pipeline-btn")?.addEventListener("click", async () => {
-    const prompt = state.promptText.trim();
+    const draftInput = document.getElementById("task-prompt-input") as HTMLTextAreaElement | null;
+    const prompt = (draftInput?.value ?? state.promptText).trim();
     if (!prompt) {
       state.uiBannerError = "Please enter a task prompt before submitting.";
       renderApp();
@@ -7395,6 +7661,33 @@ function bindEvents(): void {
     state.readOnlyHistorical = false;
     state.uiBannerError = null;
     state.uiBannerInfo = null;
+
+    if (state.missionMode) {
+      state.uiBannerInfo = "Reading the project documents to plan the first step...";
+      renderApp();
+      try {
+        const res = await invoke<MissionStartResult>("start_mission", {
+          prompt,
+          projectRoot: state.config?.active_project ?? null,
+          docPaths: null,
+          maxSteps: state.missionMaxSteps,
+        });
+        state.promptText = "";
+        state.missionId = res.mission_id;
+        state.missions = await invoke<MissionRecord[]>("list_missions").catch(() => state.missions);
+        const docsUsed = res.doc_paths.length ? ` using ${res.doc_paths.join(", ")}` : "";
+        const noteText = res.note ? ` ${res.note.trim()}` : "";
+        state.uiBannerInfo = `Mission started. Kodiak plans one step at a time${docsUsed}.${noteText}`;
+        resetLiveRun(false);
+        STAGE_ORDER.forEach((s) => (state.stages[s] = "idle"));
+        state.queueItems = await invoke<QueueItem[]>("get_queue_items");
+        renderApp(true);
+      } catch (err) {
+        state.uiBannerError = `Could not plan the mission: ${String(err)}`;
+        renderApp();
+      }
+      return;
+    }
 
     try {
       const item = await invoke<QueueItem>("enqueue_task", {
@@ -9459,8 +9752,29 @@ listen<PipelineEvent>("kodiak://pipeline-event", (e) => handlePipelineEvent(e.pa
 listen<QueueEvent>("kodiak://queue-event", (e) => {
   if (e.payload.kind === "queue_updated" && e.payload.items) {
     state.queueItems = e.payload.items;
+    // Follow the mission: show the task of the newest mission step that has one,
+    // so the conversation moves forward on its own while the steps run.
+    if (state.missionId && !state.readOnlyHistorical) {
+      const mine = e.payload.items.filter((i) => i.mission?.mission_id === state.missionId);
+      const newest = [...mine].reverse().find((i) => i.task_id);
+      if (newest?.task_id) {
+        const known = state.history.find((h) => h.task_id === newest.task_id);
+        if (known) state.currentTask = known;
+        else void refreshAllState();
+      }
+    }
     renderApp();
   }
+});
+
+listen<MissionRecord[]>("kodiak://mission-event", (e) => {
+  state.missions = e.payload ?? [];
+  // Follow a mission that is still running after a restart or a new start.
+  if (!state.missionId) {
+    const runningMission = state.missions.find((m) => m.status === "active");
+    if (runningMission) state.missionId = runningMission.mission_id;
+  }
+  renderApp();
 });
 
 window.addEventListener("contextmenu", (e) => {

@@ -2604,3 +2604,169 @@ dialog.kodiak-dialog::backdrop {
     justify-content: flex-end;
   }
 }
+
+/* ---- Missions: one prompt that plans and works through its own steps ---- */
+.composer-steps {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-size: 0.74rem;
+  color: var(--md-default-fg-color--light);
+}
+
+.composer-steps__input {
+  inline-size: 3.2rem;
+  padding: 0.1rem 0.25rem;
+  font-size: 0.74rem;
+  background: transparent;
+  color: inherit;
+  border: 1px solid var(--wiki-border);
+  border-radius: 6px;
+  text-align: center;
+}
+
+.mission-strip {
+  margin-block-end: 0.9rem;
+  padding: 0.65rem 0.8rem;
+  border: 1px solid var(--wiki-border);
+  border-inline-start: 2px solid var(--wiki-accent);
+  border-radius: var(--wiki-radius-sm, 8px);
+  background: color-mix(in srgb, var(--wiki-surface) 70%, transparent);
+}
+
+.mission-strip.is-done {
+  border-inline-start-color: var(--md-default-fg-color--lightest);
+}
+
+.mission-strip.is-failed {
+  border-inline-start-color: var(--md-typeset-color, #ef4444);
+}
+
+.mission-strip__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.8rem;
+}
+
+.mission-strip__label {
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  font-size: 0.64rem;
+  color: var(--md-default-fg-color--light);
+}
+
+.mission-strip__summary {
+  flex: 1 1 14rem;
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+.mission-strip__count {
+  font-variant-numeric: tabular-nums;
+  color: var(--md-default-fg-color--light);
+}
+
+.mission-strip__state {
+  color: var(--md-default-fg-color--light);
+  font-size: 0.74rem;
+}
+
+.mission-strip__actions {
+  margin-inline-start: auto;
+}
+
+.mission-strip__note {
+  margin-block-start: 0.45rem;
+  font-size: 0.74rem;
+  color: var(--md-default-fg-color--light);
+}
+
+.mission-steps {
+  list-style: none;
+  margin: 0.55rem 0 0;
+  padding: 0;
+  display: grid;
+  gap: 0.15rem;
+}
+
+.mission-step {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.2rem 0.25rem;
+  font-size: 0.78rem;
+  border-radius: 6px;
+}
+
+.mission-step__num {
+  inline-size: 1.2rem;
+  flex: none;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  color: var(--md-default-fg-color--light);
+}
+
+.mission-step__title {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mission-step__status {
+  flex: none;
+  font-size: 0.7rem;
+  color: var(--md-default-fg-color--light);
+}
+
+.mission-step__open {
+  flex: none;
+}
+
+.mission-step.is-active .mission-step__title {
+  font-weight: 600;
+}
+
+.mission-step.is-active .mission-step__status {
+  color: var(--wiki-accent);
+}
+
+.mission-step.is-needs .mission-step__status {
+  color: var(--md-typeset-a-color, #f59e0b);
+  font-weight: 600;
+}
+
+.mission-step.is-done .mission-step__title {
+  color: var(--md-default-fg-color--light);
+}
+
+.mission-step.is-done .mission-step__status {
+  color: var(--md-default-fg-color--light);
+}
+
+.mission-step.is-failed .mission-step__status,
+.mission-step.is-stopped .mission-step__status {
+  color: #ef4444;
+}
+
+.turn-mission {
+  margin-block: 0.35rem 0.15rem;
+  font-size: 0.8rem;
+  color: var(--md-default-fg-color--light);
+}
+
+@media (max-width: 720px) {
+  .mission-strip__actions {
+    inline-size: 100%;
+    margin-inline-start: 0;
+  }
+  .mission-step__title {
+    white-space: normal;
+  }
+}

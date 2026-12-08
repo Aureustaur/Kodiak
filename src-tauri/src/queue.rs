@@ -50,6 +50,22 @@ impl std::fmt::Display for QueueItemStatus {
     }
 }
 
+/// Ties one queue item to a mission (an ordered list of steps planned from one user prompt).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MissionLink {
+    pub mission_id: String,
+    /// 1-based position of this step inside the mission.
+    pub step: usize,
+    pub total: usize,
+    pub title: String,
+    /// One-line statement of the whole mission, shown in the UI.
+    #[serde(default)]
+    pub summary: String,
+    /// The prompt the user typed to start the mission.
+    #[serde(default)]
+    pub goal: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct QueueItem {
     pub queue_id: String,
@@ -73,6 +89,9 @@ pub struct QueueItem {
     pub denied_cards_count: usize,
     #[serde(default)]
     pub error: Option<String>,
+    /// Set when this item is one step of a mission.
+    #[serde(default)]
+    pub mission: Option<MissionLink>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -191,6 +210,27 @@ impl QueueManager {
         project_root: String,
         wait_for_previous_approval: bool,
     ) -> Result<QueueItem, String> {
+        self.enqueue_with_mission(prompt, project_root, wait_for_previous_approval, None)
+    }
+
+    /// Enqueues a prompt that is one step of a mission.
+    pub fn enqueue_mission_step(
+        &self,
+        prompt: String,
+        project_root: String,
+        wait_for_previous_approval: bool,
+        mission: MissionLink,
+    ) -> Result<QueueItem, String> {
+        self.enqueue_with_mission(prompt, project_root, wait_for_previous_approval, Some(mission))
+    }
+
+    fn enqueue_with_mission(
+        &self,
+        prompt: String,
+        project_root: String,
+        wait_for_previous_approval: bool,
+        mission: Option<MissionLink>,
+    ) -> Result<QueueItem, String> {
         let item = QueueItem {
             queue_id: format!(
                 "q-{}-{}",
@@ -209,6 +249,7 @@ impl QueueManager {
             approved_cards_count: 0,
             denied_cards_count: 0,
             error: None,
+            mission,
         };
         {
             let mut guard = self.items.lock().map_err(|e| e.to_string())?;
@@ -248,6 +289,69 @@ impl QueueManager {
         drop(guard);
         let _ = self.save_items();
         Ok(res)
+    }
+
+    /// Cancels every step of a mission that has not finished yet.
+    /// Returns the number of steps that changed to Cancelled.
+    pub fn cancel_mission(&self, mission_id: &str) -> usize {
+        let mut changed = 0;
+        {
+            let mut guard = match self.items.lock() {
+                Ok(g) => g,
+                Err(_) => return 0,
+            };
+            for item in guard.iter_mut() {
+                if item.mission.as_ref().map(|m| m.mission_id.as_str()) != Some(mission_id) {
+                    continue;
+                }
+                if matches!(
+                    item.status,
+                    QueueItemStatus::Completed
+                        | QueueItemStatus::Failed
+                        | QueueItemStatus::Cancelled
+                ) {
+                    continue;
+                }
+                item.status = QueueItemStatus::Cancelled;
+                item.completed_at = Some(Utc::now().to_rfc3339());
+                changed += 1;
+            }
+        }
+        if changed > 0 {
+            let _ = self.save_items();
+        }
+        changed
+    }
+
+    /// Stops the remaining steps of a mission after a step failed.
+    /// The reason is written to each stopped step so the cause stays visible.
+    pub fn stop_mission_after_failure(&self, mission_id: &str, reason: &str) -> usize {
+        let mut changed = 0;
+        {
+            let mut guard = match self.items.lock() {
+                Ok(g) => g,
+                Err(_) => return 0,
+            };
+            for item in guard.iter_mut() {
+                if item.mission.as_ref().map(|m| m.mission_id.as_str()) != Some(mission_id) {
+                    continue;
+                }
+                if !matches!(
+                    item.status,
+                    QueueItemStatus::Queued | QueueItemStatus::WaitingForDependency
+                ) {
+                    continue;
+                }
+                item.status = QueueItemStatus::Cancelled;
+                item.error = Some(reason.to_string());
+                item.completed_at = Some(Utc::now().to_rfc3339());
+                changed += 1;
+            }
+        }
+        if changed > 0 {
+            let _ = self.save_items();
+        }
+        changed
     }
 
     /// Removes an item from the queue list (only if it is Cancelled, Completed, or Failed).
@@ -498,6 +602,104 @@ mod tests {
         q.update_status(&t1.queue_id, QueueItemStatus::Completed, None);
         q.update_card_counts(&t1.queue_id, 0, 2, 0);
         assert!(!q.is_dependency_blocked(&t2.queue_id));
+    }
+
+    /// Runs a test against an empty queue and puts the real persisted queue back
+    /// afterwards, so a test run never edits the user's saved queue.
+    struct QueueSandbox {
+        q: QueueManager,
+        snapshot: Vec<QueueItem>,
+    }
+
+    impl QueueSandbox {
+        fn new() -> Self {
+            let q = QueueManager::new();
+            let snapshot = {
+                let mut items = q.items.lock().unwrap();
+                let snapshot = items.clone();
+                items.clear();
+                snapshot
+            };
+            Self { q, snapshot }
+        }
+    }
+
+    impl Drop for QueueSandbox {
+        fn drop(&mut self) {
+            if let Ok(mut items) = self.q.items.lock() {
+                *items = self.snapshot.clone();
+            }
+            let _ = self.q.save_items();
+        }
+    }
+
+    #[test]
+    fn test_mission_steps_stop_on_failure() {
+        let sandbox = QueueSandbox::new();
+        let q = &sandbox.q;
+
+        let link = |step: usize| MissionLink {
+            mission_id: "m-1".to_string(),
+            step,
+            total: 3,
+            title: format!("Step {step}"),
+            summary: "Ship the roadmap".to_string(),
+            goal: "Finish the roadmap".to_string(),
+        };
+
+        let s1 = q
+            .enqueue_mission_step("Step 1".to_string(), "/repo/p".to_string(), false, link(1))
+            .unwrap();
+        let s2 = q
+            .enqueue_mission_step("Step 2".to_string(), "/repo/p".to_string(), true, link(2))
+            .unwrap();
+        let _s3 = q
+            .enqueue_mission_step("Step 3".to_string(), "/repo/p".to_string(), true, link(3))
+            .unwrap();
+
+        assert_eq!(q.get_items().len(), 3);
+        assert_eq!(q.get_item(&s2.queue_id).unwrap().mission.unwrap().step, 2);
+
+        q.update_status(&s1.queue_id, QueueItemStatus::Failed, Some("bad".to_string()));
+        let stopped = q.stop_mission_after_failure("m-1", "Mission stopped: step 1 failed");
+        assert_eq!(stopped, 2);
+        assert_eq!(
+            q.get_item(&s2.queue_id).unwrap().status,
+            QueueItemStatus::Cancelled
+        );
+        assert!(q
+            .get_item(&s2.queue_id)
+            .unwrap()
+            .error
+            .unwrap()
+            .contains("step 1 failed"));
+    }
+
+    #[test]
+    fn test_cancel_mission_leaves_completed_steps() {
+        let sandbox = QueueSandbox::new();
+        let q = &sandbox.q;
+        let link = |step: usize| MissionLink {
+            mission_id: "m-2".to_string(),
+            step,
+            total: 2,
+            title: format!("Step {step}"),
+            summary: String::new(),
+            goal: String::new(),
+        };
+        let s1 = q
+            .enqueue_mission_step("One".to_string(), "/repo/q".to_string(), false, link(1))
+            .unwrap();
+        let _s2 = q
+            .enqueue_mission_step("Two".to_string(), "/repo/q".to_string(), true, link(2))
+            .unwrap();
+        q.update_status(&s1.queue_id, QueueItemStatus::Completed, None);
+
+        assert_eq!(q.cancel_mission("m-2"), 1);
+        assert_eq!(
+            q.get_item(&s1.queue_id).unwrap().status,
+            QueueItemStatus::Completed
+        );
     }
 
     #[test]

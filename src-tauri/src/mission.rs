@@ -1,0 +1,688 @@
+//! Missions: turn one user prompt into a run of queue steps that is planned one
+//! step at a time from the project's own planning documents (roadmap.md, todo.md, ...).
+//!
+//! Kodiak stays local-first: the planner only picks the next step. Each step still
+//! runs through the normal interpret/execute/verify pipeline with the same grant
+//! matrix, approval cards, and deny list.
+
+use serde::{Deserialize, Serialize};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use tauri::{AppHandle, Emitter};
+
+/// Default number of steps a mission may plan when the user gives no limit.
+pub const DEFAULT_MAX_STEPS: usize = 8;
+/// Hard upper bound so one prompt can never queue an unbounded amount of work.
+pub const MAX_STEPS_LIMIT: usize = 20;
+/// Per-document character cap sent to the planner.
+pub const MAX_DOC_CHARS: usize = 24_000;
+/// Total character cap across all documents sent to the planner.
+pub const MAX_TOTAL_DOC_CHARS: usize = 60_000;
+/// Event channel that carries the mission list to the UI.
+pub const MISSION_EVENT_CHANNEL: &str = "kodiak://mission-event";
+
+/// Planning documents Kodiak looks for, in priority order, relative to the project root.
+const DOC_CANDIDATES: &[&str] = &[
+    "roadmap.md",
+    "ROADMAP.md",
+    "docs/roadmap.md",
+    "docs/ROADMAP.md",
+    "todo.md",
+    "TODO.md",
+    "docs/todo.md",
+    "docs/TODO.md",
+    "tasks.md",
+    "TASKS.md",
+    "docs/tasks.md",
+    "docs/TASKS.md",
+    "backlog.md",
+    "BACKLOG.md",
+    "docs/backlog.md",
+    "plan.md",
+    "PLAN.md",
+    "docs/plan.md",
+    "next.md",
+    "NEXT.md",
+];
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct MissionStepPlan {
+    #[serde(default)]
+    pub title: String,
+    /// Self-contained instruction for one queue step.
+    #[serde(default)]
+    pub prompt: String,
+    /// Where in the project documents this step comes from, if anywhere.
+    #[serde(default)]
+    pub source: Option<String>,
+}
+
+/// One planner answer: the next step, or a note that the list is empty.
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct NextStepPlan {
+    #[serde(default)]
+    pub summary: String,
+    /// The next step, when the planner found work.
+    #[serde(default)]
+    pub step: Option<MissionStepPlan>,
+    /// True when no work is left on the list.
+    #[serde(default)]
+    pub done: bool,
+    #[serde(default)]
+    pub note: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct MissionDoc {
+    pub path: String,
+    pub content: String,
+    pub truncated: bool,
+}
+
+/// One finished step, as given to the planner so it does not plan it again.
+#[derive(Debug, Clone)]
+pub struct DoneStep {
+    pub step: usize,
+    pub title: String,
+    pub source: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MissionStatus {
+    /// Still running, or waiting to plan its next step.
+    Active,
+    /// The planner found no work left, or the step limit was reached.
+    Completed,
+    /// A step failed, was stopped, or the planner could not answer.
+    Stopped,
+    /// The user stopped the mission.
+    Cancelled,
+}
+
+impl Default for MissionStatus {
+    fn default() -> Self {
+        Self::Active
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct MissionStepRecord {
+    pub step: usize,
+    pub title: String,
+    #[serde(default)]
+    pub source: Option<String>,
+    #[serde(default)]
+    pub queue_id: Option<String>,
+    /// Mirrors the queue item status: queued, interpreting, completed, failed, ...
+    #[serde(default)]
+    pub status: String,
+    #[serde(default)]
+    pub note: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct MissionRecord {
+    pub mission_id: String,
+    /// The prompt the user typed to start the mission.
+    pub goal: String,
+    /// One-line statement of the whole mission.
+    pub summary: String,
+    pub project_root: String,
+    /// Document paths the user asked for. Empty means the default candidates.
+    #[serde(default)]
+    pub doc_paths: Vec<String>,
+    pub max_steps: usize,
+    #[serde(default)]
+    pub status: MissionStatus,
+    #[serde(default)]
+    pub steps: Vec<MissionStepRecord>,
+    #[serde(default)]
+    pub note: Option<String>,
+    #[serde(default)]
+    pub created_at: String,
+    #[serde(default)]
+    pub updated_at: String,
+    /// True while a planner call is in flight. Reset on load.
+    #[serde(default)]
+    pub planning: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MissionStore {
+    pub version: u32,
+    pub missions: Vec<MissionRecord>,
+}
+
+/// Holds the mission records and keeps them in `missions.json`, so a mission
+/// survives a restart: the worker reads the last step status from the queue and
+/// continues, or stops when the list is empty.
+pub struct MissionManager {
+    missions: Arc<Mutex<Vec<MissionRecord>>>,
+    path: Option<PathBuf>,
+}
+
+impl Default for MissionManager {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl MissionManager {
+    pub fn new() -> Self {
+        Self::with_path(crate::config::missions_file_path().ok())
+    }
+
+    pub fn with_path(path: Option<PathBuf>) -> Self {
+        let missions = path
+            .as_deref()
+            .map(Self::read_file)
+            .unwrap_or_default();
+        Self {
+            missions: Arc::new(Mutex::new(missions)),
+            path,
+        }
+    }
+
+    fn read_file(path: &Path) -> Vec<MissionRecord> {
+        let Ok(raw) = fs::read_to_string(path) else {
+            return Vec::new();
+        };
+        let Ok(store) = serde_json::from_str::<MissionStore>(&raw) else {
+            return Vec::new();
+        };
+        store
+            .missions
+            .into_iter()
+            .map(|mut mission| {
+                // A planner call cannot survive a restart. Let the worker plan again.
+                mission.planning = false;
+                mission
+            })
+            .collect()
+    }
+
+    fn save_locked(&self, missions: &[MissionRecord]) {
+        let Some(path) = self.path.as_ref() else {
+            return;
+        };
+        if let Some(parent) = path.parent() {
+            let _ = fs::create_dir_all(parent);
+        }
+        let store = MissionStore {
+            version: 1,
+            missions: missions.to_vec(),
+        };
+        if let Ok(serialized) = serde_json::to_string_pretty(&store) {
+            let _ = fs::write(path, serialized);
+        }
+    }
+
+    pub fn get_all(&self) -> Vec<MissionRecord> {
+        self.missions
+            .lock()
+            .map(|g| g.clone())
+            .unwrap_or_default()
+    }
+
+    pub fn get(&self, mission_id: &str) -> Option<MissionRecord> {
+        self.missions
+            .lock()
+            .ok()?
+            .iter()
+            .find(|m| m.mission_id == mission_id)
+            .cloned()
+    }
+
+    /// Stores a new mission record, or replaces the record with the same id.
+    pub fn insert(&self, record: MissionRecord) {
+        let mut guard = match self.missions.lock() {
+            Ok(g) => g,
+            Err(_) => return,
+        };
+        guard.retain(|m| m.mission_id != record.mission_id);
+        guard.push(record);
+        let snapshot = guard.to_vec();
+        drop(guard);
+        self.save_locked(&snapshot);
+    }
+
+    /// Changes one mission in place and returns the updated record.
+    pub fn mutate<F: FnOnce(&mut MissionRecord)>(&self, mission_id: &str, f: F) -> Option<MissionRecord> {
+        let mut guard = self.missions.lock().ok()?;
+        let record = guard.iter_mut().find(|m| m.mission_id == mission_id)?;
+        f(record);
+        record.updated_at = chrono::Utc::now().to_rfc3339();
+        let out = record.clone();
+        let snapshot = guard.to_vec();
+        drop(guard);
+        self.save_locked(&snapshot);
+        Some(out)
+    }
+
+    /// Marks a mission as planning, but only when it is still active and idle.
+    pub fn claim(&self, mission_id: &str) -> Option<MissionRecord> {
+        let mut guard = self.missions.lock().ok()?;
+        let record = guard.iter_mut().find(|m| m.mission_id == mission_id)?;
+        if record.status != MissionStatus::Active || record.planning {
+            return None;
+        }
+        record.planning = true;
+        record.updated_at = chrono::Utc::now().to_rfc3339();
+        let out = record.clone();
+        let snapshot = guard.to_vec();
+        drop(guard);
+        self.save_locked(&snapshot);
+        Some(out)
+    }
+
+    /// Copies the live queue status of each step into its mission record.
+    /// Returns true when something changed.
+    pub fn sync_from_queue(&self, items: &[crate::queue::QueueItem]) -> bool {
+        let mut guard = match self.missions.lock() {
+            Ok(g) => g,
+            Err(_) => return false,
+        };
+        let mut changed = false;
+        for record in guard.iter_mut() {
+            for step in record.steps.iter_mut() {
+                let Some(queue_id) = step.queue_id.as_deref() else {
+                    continue;
+                };
+                let Some(item) = items.iter().find(|i| i.queue_id == queue_id) else {
+                    continue;
+                };
+                let status = item.status.to_string();
+                if step.status != status {
+                    step.status = status;
+                    changed = true;
+                }
+                if step.note.is_none() {
+                    if let Some(err) = item.error.as_deref().filter(|e| !e.trim().is_empty()) {
+                        step.note = Some(err.to_string());
+                        changed = true;
+                    }
+                }
+            }
+        }
+        if changed {
+            let snapshot = guard.to_vec();
+            drop(guard);
+            self.save_locked(&snapshot);
+        }
+        changed
+    }
+}
+
+/// Sends the full mission list to the UI.
+pub fn emit_missions(app: Option<&AppHandle>, missions: &[MissionRecord]) {
+    if let Some(handle) = app {
+        let _ = handle.emit(MISSION_EVENT_CHANNEL, missions.to_vec());
+    }
+}
+
+/// Collects the finished steps of a mission for the planner prompt.
+pub fn done_steps(record: &MissionRecord) -> Vec<DoneStep> {
+    record
+        .steps
+        .iter()
+        .filter(|s| s.status == "completed")
+        .map(|s| DoneStep {
+            step: s.step,
+            title: s.title.clone(),
+            source: s.source.clone(),
+        })
+        .collect()
+}
+
+/// Reads the planning documents for a mission.
+///
+/// When `explicit` is empty the well-known names in `DOC_CANDIDATES` are used.
+/// When nothing matches, `README.md` is used as a fallback so a prompt still has
+/// some project context. Paths that leave the project root are ignored.
+pub fn collect_docs(project_root: &Path, explicit: &[String]) -> Vec<MissionDoc> {
+    let generated: Vec<String> = crate::enforcer::get_pipeline_generated_files(project_root)
+        .into_iter()
+        .map(|p| p.replace('\\', "/").to_lowercase())
+        .collect();
+
+    let requested: Vec<String> = if explicit.is_empty() {
+        DOC_CANDIDATES.iter().map(|s| s.to_string()).collect()
+    } else {
+        explicit.to_vec()
+    };
+
+    let mut docs: Vec<MissionDoc> = Vec::new();
+    let mut total = 0usize;
+
+    for rel in requested {
+        if total >= MAX_TOTAL_DOC_CHARS {
+            break;
+        }
+        let Some(full) = safe_join(project_root, &rel) else {
+            continue;
+        };
+        if !full.is_file() {
+            continue;
+        }
+        if docs.iter().any(|d| d.path == rel) {
+            continue;
+        }
+        let rel_key = rel.replace('\\', "/").to_lowercase();
+        if generated.contains(&rel_key) {
+            // Past AI output is not a trustworthy source of work items.
+            continue;
+        }
+        let Ok(raw) = fs::read_to_string(&full) else {
+            continue;
+        };
+        if raw.trim().is_empty() {
+            continue;
+        }
+        let remaining = MAX_TOTAL_DOC_CHARS.saturating_sub(total);
+        let cap = MAX_DOC_CHARS.min(remaining);
+        let truncated = raw.chars().count() > cap;
+        let content: String = if truncated {
+            raw.chars().take(cap).collect()
+        } else {
+            raw
+        };
+        total += content.chars().count();
+        docs.push(MissionDoc {
+            path: rel,
+            content,
+            truncated,
+        });
+    }
+
+    if docs.is_empty() {
+        if let Some(full) = safe_join(project_root, "README.md") {
+            if let Ok(raw) = fs::read_to_string(&full) {
+                let truncated = raw.chars().count() > MAX_DOC_CHARS;
+                let content: String = if truncated {
+                    raw.chars().take(MAX_DOC_CHARS).collect()
+                } else {
+                    raw
+                };
+                docs.push(MissionDoc {
+                    path: "README.md".to_string(),
+                    content,
+                    truncated,
+                });
+            }
+        }
+    }
+
+    docs
+}
+
+fn safe_join(project_root: &Path, rel: &str) -> Option<PathBuf> {
+    let trimmed = rel.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let candidate = project_root.join(trimmed);
+    let normalized = candidate.canonicalize().ok()?;
+    let root = project_root.canonicalize().ok()?;
+    if normalized.starts_with(&root) {
+        Some(normalized)
+    } else {
+        None
+    }
+}
+
+/// Builds the user prompt for one "plan the next step" call.
+///
+/// The documents are re-read for every call, so the planner sees the project as
+/// the earlier steps left it and can adapt when a step changed the list.
+pub fn build_next_step_prompt(
+    goal: &str,
+    summary: &str,
+    docs: &[MissionDoc],
+    done: &[DoneStep],
+    step_number: usize,
+    max_steps: usize,
+) -> String {
+    let mut out = String::new();
+    out.push_str(&format!("Mission goal from the user:\n{}\n\n", goal.trim()));
+    if !summary.trim().is_empty() {
+        out.push_str(&format!("Mission summary:\n{}\n\n", summary.trim()));
+    }
+    out.push_str(&format!(
+        "You plan step {step_number} only. The mission stops at {max_steps} steps.\n\n"
+    ));
+
+    if done.is_empty() {
+        out.push_str("Steps finished so far: none. Plan the first step.\n\n");
+    } else {
+        out.push_str("Steps finished so far (do not plan these again):\n");
+        for step in done {
+            out.push_str(&format!("{}. {}", step.step, step.title.trim()));
+            if let Some(source) = step.source.as_deref().filter(|s| !s.trim().is_empty()) {
+                out.push_str(&format!(" (from {})", source.trim()));
+            }
+            out.push('\n');
+        }
+        out.push('\n');
+    }
+
+    if docs.is_empty() {
+        out.push_str("Project planning documents: none found. Plan the next step from the mission goal and the steps finished so far.\n");
+    } else {
+        out.push_str("Project planning documents, read again now. Earlier steps may have changed them:\n");
+        for doc in docs {
+            out.push_str(&format!("\n----- begin {} -----\n", doc.path));
+            out.push_str(&doc.content);
+            if doc.truncated {
+                out.push_str("\n[document truncated]");
+            }
+            out.push_str(&format!("\n----- end {} -----\n", doc.path));
+        }
+    }
+
+    out.push_str(
+        "\nReturn the single next step that is still open. If nothing is open, return done true with no step.\n",
+    );
+    out
+}
+
+/// Extracts the JSON object from a model reply, tolerating Markdown fences.
+pub fn extract_json(raw: &str) -> Option<&str> {
+    let trimmed = raw.trim();
+    let start = trimmed.find('{')?;
+    let end = trimmed.rfind('}')?;
+    if end <= start {
+        return None;
+    }
+    Some(&trimmed[start..=end])
+}
+
+pub fn parse_next_step(raw: &str) -> Result<NextStepPlan, String> {
+    let json = extract_json(raw)
+        .ok_or_else(|| "The planner did not return a JSON object.".to_string())?;
+    let mut plan: NextStepPlan = serde_json::from_str(json)
+        .map_err(|e| format!("Could not read the mission plan: {e}"))?;
+
+    let empty = match plan.step.as_mut() {
+        Some(step) => {
+            if step.title.trim().is_empty() {
+                step.title = step.prompt.trim().chars().take(60).collect();
+            }
+            if step.prompt.trim().is_empty() {
+                step.prompt = step.title.clone();
+            }
+            step.title.trim().is_empty() && step.prompt.trim().is_empty()
+        }
+        None => true,
+    };
+    if empty || plan.done {
+        plan.step = None;
+    }
+    Ok(plan)
+}
+
+/// Normalizes the requested step limit into the allowed range.
+pub fn clamp_max_steps(requested: Option<usize>) -> usize {
+    requested
+        .unwrap_or(DEFAULT_MAX_STEPS)
+        .clamp(1, MAX_STEPS_LIMIT)
+}
+
+/// Builds the prompt for one queue step of a mission.
+///
+/// The step must stand alone: the interpreter only sees this text.
+pub fn build_step_prompt(
+    mission_prompt: &str,
+    summary: &str,
+    step: &MissionStepPlan,
+    index: usize,
+) -> String {
+    let source_line = match step.source.as_deref().map(str::trim) {
+        Some(src) if !src.is_empty() => format!("Source in project documents: {src}\n"),
+        _ => String::new(),
+    };
+    format!(
+        "You are running step {index} of a multi-step mission. Do only this step.\n\n\
+Mission goal: {mission_prompt}\n\
+Mission summary: {summary}\n\
+{source_line}\n\
+Current step: {title}\n\
+{detail}\n\n\
+Rules:\n\
+- Do only the work for this step. Do not start later steps.\n\
+- Do not repeat work that earlier steps already completed.\n\
+- Keep the change small and verifiable.\n",
+        mission_prompt = mission_prompt.trim(),
+        summary = summary.trim(),
+        source_line = source_line,
+        title = step.title.trim(),
+        detail = step.prompt.trim(),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp_path(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("kodiak_mission_{name}"));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir.join("missions.json")
+    }
+
+    #[test]
+    fn reads_next_step_from_fenced_reply() {
+        let raw = "```json\n{\"summary\":\"Ship it\",\"step\":{\"title\":\"A\",\"prompt\":\"Do A\"},\"done\":false}\n```";
+        let plan = parse_next_step(raw).unwrap();
+        assert_eq!(plan.summary, "Ship it");
+        assert!(!plan.done);
+        assert_eq!(plan.step.unwrap().title, "A");
+    }
+
+    #[test]
+    fn done_reply_has_no_step() {
+        let plan =
+            parse_next_step(r#"{"summary":"s","step":null,"done":true,"note":"List is empty"}"#)
+                .unwrap();
+        assert!(plan.done);
+        assert!(plan.step.is_none());
+        assert_eq!(plan.note.unwrap(), "List is empty");
+    }
+
+    #[test]
+    fn rejects_reply_without_json() {
+        assert!(parse_next_step("No plan today.").is_err());
+    }
+
+    #[test]
+    fn fills_missing_step_fields() {
+        let plan = parse_next_step(r#"{"step":{"prompt":"Only a prompt"}}"#).unwrap();
+        assert!(!plan.step.unwrap().title.is_empty());
+    }
+
+    #[test]
+    fn clamps_step_limit() {
+        assert_eq!(clamp_max_steps(None), DEFAULT_MAX_STEPS);
+        assert_eq!(clamp_max_steps(Some(0)), 1);
+        assert_eq!(clamp_max_steps(Some(500)), MAX_STEPS_LIMIT);
+    }
+
+    #[test]
+    fn planner_prompt_lists_finished_steps_and_skips_them() {
+        let docs = vec![MissionDoc {
+            path: "roadmap.md".to_string(),
+            content: "- Ship the parser\n- Write docs\n".to_string(),
+            truncated: false,
+        }];
+        let done = vec![DoneStep {
+            step: 1,
+            title: "Ship the parser".to_string(),
+            source: Some("roadmap.md".to_string()),
+        }];
+        let prompt = build_next_step_prompt("Finish the roadmap", "Do the list", &docs, &done, 2, 8);
+        assert!(prompt.contains("You plan step 2 only"));
+        assert!(prompt.contains("1. Ship the parser"));
+        assert!(prompt.contains("Write docs"));
+    }
+
+    #[test]
+    fn reads_roadmap_and_ignores_escaping_paths() {
+        let root = std::env::temp_dir().join("kodiak_mission_docs_test");
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        fs::write(root.join("roadmap.md"), "- Ship the parser\n- Write docs\n").unwrap();
+
+        let docs = collect_docs(&root, &[]);
+        assert_eq!(docs.len(), 1);
+        assert_eq!(docs[0].path, "roadmap.md");
+        assert!(docs[0].content.contains("Ship the parser"));
+
+        let escaping = collect_docs(&root, &["../etc/passwd".to_string()]);
+        assert!(escaping.is_empty() || escaping[0].path == "README.md");
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn mission_records_survive_a_reload_and_reset_planning() {
+        let path = temp_path("store");
+        let manager = MissionManager::with_path(Some(path.clone()));
+        manager.insert(MissionRecord {
+            mission_id: "m-1".to_string(),
+            goal: "Finish the roadmap".to_string(),
+            summary: "Do the list".to_string(),
+            project_root: "/repo/p".to_string(),
+            doc_paths: Vec::new(),
+            max_steps: 4,
+            status: MissionStatus::Active,
+            steps: Vec::new(),
+            note: None,
+            created_at: "now".to_string(),
+            updated_at: "now".to_string(),
+            planning: true,
+        });
+
+        let reloaded = MissionManager::with_path(Some(path.clone()));
+        let record = reloaded.get("m-1").unwrap();
+        assert!(!record.planning);
+        assert_eq!(record.max_steps, 4);
+
+        assert!(reloaded.claim("m-1").is_some());
+        assert!(reloaded.claim("m-1").is_none());
+
+        let updated = reloaded
+            .mutate("m-1", |r| {
+                r.status = MissionStatus::Completed;
+                r.note = Some("List is empty".to_string());
+            })
+            .unwrap();
+        assert_eq!(updated.status, MissionStatus::Completed);
+
+        let again = MissionManager::with_path(Some(path.clone()));
+        assert_eq!(again.get("m-1").unwrap().note.unwrap(), "List is empty");
+
+        let _ = fs::remove_dir_all(path.parent().unwrap());
+    }
+}

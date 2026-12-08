@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.3.8] — 2026-12-07
+
+### Changed
+
+- **Aureustaur GitHub Migration**: Updated repository URLs, updater endpoints (`GITHUB_LATEST_RELEASE_URL` and `ALLOWED_DOWNLOAD_PREFIX`), and project metadata to `Aureustaur/Kodiak`.
+
 ## [1.3.7] — 2026-12-07
 
 ### Added

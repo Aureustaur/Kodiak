@@ -579,14 +579,14 @@ Bug reports, security reviews, and pull requests are welcome at [github.com/Aure
 
 ## License & Acknowledgements
 
-Copyright © 2026 **Morgan Lowe**. Licensed under the **[Apache License, Version 2.0](http://www.apache.org/licenses/LICENSE-2.0)**.
+Copyright © 2026 **Aureus K'Tharr**. Licensed under the **[Apache License, Version 2.0](http://www.apache.org/licenses/LICENSE-2.0)**.
 
 <details>
 <summary><strong>View Full Acknowledgements, AI Collaborators & Open-Source Stack (Click to expand)</strong></summary>
 <br />
 
 ### Primary Author & Systems Architecture
-* **Morgan Lowe** — Creator, systems architecture, security model design, multi-platform packaging, and engineering direction.
+* **Aureus K'Tharr** — Creator, systems architecture, security model design, multi-platform packaging, and engineering direction.
 
 ### AI Model Collaborators
 * **Proton Lumo** — Privacy-first collaborative peer and debugging partner via the local `lumo-tamer` bridge.

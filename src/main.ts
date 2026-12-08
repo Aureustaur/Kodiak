@@ -5831,7 +5831,7 @@ function renderAboutTab(): string {
         </div>
         <div style="font-size:0.85rem; line-height:1.6; color:var(--md-default-fg-color);">
           <div style="margin-bottom:0.75rem;">
-            <strong>Creator & Systems Architecture:</strong> Morgan Lowe — creator, systems architecture, security model design, multi-platform packaging, and engineering direction.
+            <strong>Creator & Systems Architecture:</strong> Aureus K'Tharr — creator, systems architecture, security model design, multi-platform packaging, and engineering direction.
           </div>
           <div style="margin-bottom:0.75rem;">
             <strong>AI Model Collaborators:</strong> Codebase co-developed, refined, and verified in close collaboration with Proton Lumo, Google Gemini Models (Gemini 2.5 Pro / Flash & DeepMind Antigravity orchestration), OpenAI ChatGPT & o-series models, Anthropic Claude Models (Claude 3.7 / 3.5 Sonnet), and Local Ollama Models (llama3.2:3b, qwen2.5-coder:7b/14b).
@@ -5851,7 +5851,7 @@ function renderAboutTab(): string {
           <div class="row-inline">
             <span><strong>App License:</strong> Apache-2.0</span>
             <span>•</span>
-            <span><strong>Copyright:</strong> &copy; 2026 Morgan Lowe</span>
+            <span><strong>Copyright:</strong> &copy; 2026 Aureus K'Tharr</span>
             <span>•</span>
             <span><strong>Brand Asset:</strong> Morninglion Industries</span>
           </div>
@@ -5861,7 +5861,7 @@ function renderAboutTab(): string {
         </div>
         <div style="text-align:center; padding-top:1.5rem; border-top:1px solid var(--wiki-border); margin-top:1.25rem;">
           <img src="${morninglionLogoUrl}" alt="Morninglion Industries Logo" style="width:140px; height:auto;" />
-          <p style="margin:0.5rem 0 0; font-size:0.85rem; font-weight:600; color:var(--md-default-fg-color);">Created and Engineered by Morgan Lowe</p>
+          <p style="margin:0.5rem 0 0; font-size:0.85rem; font-weight:600; color:var(--md-default-fg-color);">Created and Engineered by Aureus K'Tharr</p>
         </div>
       </section>
     </div>

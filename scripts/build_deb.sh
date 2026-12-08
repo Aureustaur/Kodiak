@@ -66,7 +66,7 @@ Version: ${VERSION}-${RELEASE}
 Section: devel
 Priority: optional
 Architecture: amd64
-Maintainer: Morgan Lowe <morgan@local>
+Maintainer: Aureus K'Tharr <space-bear-taur@proton.me>
 Depends: libwebkit2gtk-4.1-0, libgtk-3-0, libayatana-appindicator3-1, librsvg2-common, openssl
 Recommends: kodiak-benchbear, python3
 Conflicts: foreman
@@ -150,7 +150,7 @@ Version: ${VERSION}-${RELEASE}
 Section: doc
 Priority: optional
 Architecture: amd64
-Maintainer: Morgan Lowe <morgan@local>
+Maintainer: Aureus K'Tharr <space-bear-taur@proton.me>
 Depends: python3, libc6, libgcc-s1
 Recommends: python3-yaml
 Suggests: kodiak, zbar-tools

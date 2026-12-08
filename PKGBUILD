@@ -1,4 +1,4 @@
-# Maintainer: Morgan Lowe
+# Maintainer: Aureus K'Tharr
 # Version is read dynamically from src-tauri/tauri.conf.json so PKGBUILD never drifts from the app version.
 
 pkgname=('kodiak' 'kodiak-benchbear')

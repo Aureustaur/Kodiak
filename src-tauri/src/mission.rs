@@ -586,15 +586,41 @@ fn is_list_item(line: &str) -> bool {
 
 /// True when a finished step already did this list item.
 ///
-/// A file path in both texts decides it. Otherwise the wording must match closely.
+/// A shared file is not enough: a later item about the same file would be
+/// skipped, and the mission could end with work left. The step must name every
+/// file the item names, and the item must say nothing more than the step says.
 fn covers_line(line: &str, step: &DoneStep) -> bool {
     let step_text = format!("{} {}", step.title, step.prompt);
     let line_paths = paths_in(line);
     let step_paths = paths_in(&step_text);
-    if !line_paths.is_empty() && !step_paths.is_empty() {
-        return line_paths.iter().any(|path| step_paths.contains(path));
+    if !line_paths.is_empty()
+        && (step_paths.is_empty() || !line_paths.iter().all(|path| step_paths.contains(path)))
+    {
+        return false;
     }
-    similarity(&words(line), &words(&step_text)) >= 0.8
+    word_coverage(&words(line), &words(&step_text)) >= 0.9
+}
+
+/// The share of the first word list that the second word list contains.
+///
+/// Unlike `similarity`, extra words in the second list do not help, so a short
+/// item is only covered by a step that repeats what the item asks for.
+fn word_coverage(a: &[String], b: &[String]) -> f64 {
+    if a.is_empty() || b.is_empty() {
+        return 0.0;
+    }
+    let mut used = vec![false; b.len()];
+    let mut common = 0usize;
+    for word in a {
+        for (idx, other) in b.iter().enumerate() {
+            if !used[idx] && other == word {
+                used[idx] = true;
+                common += 1;
+                break;
+            }
+        }
+    }
+    common as f64 / a.len() as f64
 }
 
 /// File and folder paths mentioned in a line of text.
@@ -786,6 +812,48 @@ mod tests {
         }];
         let (_, open_both) = mark_done_docs(&docs, &both);
         assert_eq!(open_both, Some(0));
+    }
+
+    #[test]
+    fn later_item_about_the_same_file_stays_open() {
+        let docs = vec![MissionDoc {
+            path: "roadmap.md".to_string(),
+            content: "- Create notes/app.txt with the line app done.\n- Add a test for notes/app.txt.\n"
+                .to_string(),
+            truncated: false,
+        }];
+        let done = vec![DoneStep {
+            step: 1,
+            title: "Create notes/app.txt".to_string(),
+            prompt: "Create the file notes/app.txt with the line app done.".to_string(),
+            source: Some("roadmap.md".to_string()),
+        }];
+
+        let (marked, open) = mark_done_docs(&docs, &done);
+        assert_eq!(open, Some(1), "the later item about the same file must stay open");
+        assert!(marked[0]
+            .content
+            .contains("Create notes/app.txt with the line app done. [DONE in step 1]"));
+        assert!(!marked[0].content.contains("Add a test for notes/app.txt. [DONE"));
+    }
+
+    #[test]
+    fn item_with_another_file_is_not_marked_by_this_step() {
+        let docs = vec![MissionDoc {
+            path: "roadmap.md".to_string(),
+            content: "- Create notes/two.txt with the line two done.\n".to_string(),
+            truncated: false,
+        }];
+        let done = vec![DoneStep {
+            step: 1,
+            title: "Create notes/one.txt".to_string(),
+            prompt: "Create the file notes/one.txt with the line one done.".to_string(),
+            source: Some("roadmap.md".to_string()),
+        }];
+
+        let (marked, open) = mark_done_docs(&docs, &done);
+        assert_eq!(open, Some(1));
+        assert!(!marked[0].content.contains("[DONE"));
     }
 
     #[test]

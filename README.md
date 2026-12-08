@@ -621,6 +621,6 @@ You do not need a multi-GPU workstation or enterprise server rack to build and r
 <div align="center">
   <br />
   <img src="src/assets/bear-built-white.png" alt="Bear Built Logo" width="160" />
-  <p><strong>Created and Engineered by Morgan Lowe</strong></p>
+  <p><strong>Created and Engineered by Aureus K'Tharr</strong></p>
   <p><a href="#readme-top">↑ Back to top</a></p>
 </div>

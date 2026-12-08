@@ -6,13 +6,13 @@
 
   **Autonomous Desktop Orchestrator & Local-First AI Development Partner for Linux & Windows**
 
-  [![Version: v1.3.7](https://img.shields.io/badge/Version-v1.3.7-success.svg)](https://github.com/morganlowe/Kodiak/releases)
+  [![Version: v1.3.7](https://img.shields.io/badge/Version-v1.3.7-success.svg)](https://github.com/Aureustaur/Kodiak/releases)
   [![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
   [![Platform: Linux | Windows | Arch | Debian](https://img.shields.io/badge/Platform-Linux_%7C_Windows_%7C_Arch_%7C_Debian-orange.svg)](#prebuilt-packages)
   [![Tech: Rust | Tauri v2 | TypeScript](https://img.shields.io/badge/Stack-Rust_%7C_Tauri_v2_%7C_TypeScript-red.svg)](#system-architecture)
   [![AI: Ollama | Proton Lumo](https://img.shields.io/badge/AI-Ollama_%7C_Proton_Lumo-purple.svg)](#the-four-charter-security-model)
 
-  [**Releases**](https://github.com/morganlowe/Kodiak/releases) · [**Report Bug**](https://github.com/morganlowe/Kodiak/issues) · [**Request Feature**](https://github.com/morganlowe/Kodiak/issues) · [**Security Advisories**](https://github.com/morganlowe/Kodiak/security/advisories)
+  [**Releases**](https://github.com/Aureustaur/Kodiak/releases) · [**Report Bug**](https://github.com/Aureustaur/Kodiak/issues) · [**Request Feature**](https://github.com/Aureustaur/Kodiak/issues) · [**Security Advisories**](https://github.com/Aureustaur/Kodiak/security/advisories)
 
   ---
 
@@ -42,7 +42,7 @@ Kodiak enforces four strict, non-negotiable principles:
 * **§ 1. Your Files Stay Home (Local-First Isolation):** Kodiak touches nothing outside explicitly whitelisted project directories. Cloud synthesis is strictly isolated to sanitized architectural plans and metadata. Local models (`local-delegation_local-ollama` running `llama3.2:3b` and `qwen2.5-coder:7b`/`14b`) handle raw file inspection, register maps, compiler output parsing, and unified diff reviews at zero cloud token cost.
 * **§ 2. Nothing Happens Without You (Human Authority):** File writes, command executions, and deletions require explicit human consent or must match strict, downward-only grant levels (`READ`, `CREATE`, `BUILD`, `AUTONOMOUS`). An unbypassable hard deny-list protects root system directories, SSH keys, cloud credentials, `.env` secrets, shell profiles, and `.git/` history — even in `AUTONOMOUS` mode.
 * **§ 3. Standby Failover & Automated Cascade:** Kodiak uses **Proton Lumo** (via the local `lumo-tamer` bridge) as its primary zero-access cloud reasoning engine. When cloud quotas are exhausted or rate limits (`429`/`503`) hit, Kodiak never crashes or loses state. It either executes an opt-in **Automated Failover Cascade** across configured standby OpenAI-compatible endpoints ([Google Gemini](https://aistudio.google.com/), [Groq](https://groq.com/), [OpenRouter](https://openrouter.ai/)) or presents interactive **Choice Cards** to pivot to local Ollama execution.
-* **§ 4. BenchBear Project Wiki & Inventory (`kodiak-benchbear`):** An optional, loosely coupled companion subsystem that pairs **[MkDocs Material](https://squidfunk.github.io/mkdocs-material/)** project documentation (`http://benchbear.localhost:8000` / `http://127.0.0.1:8000`) with the integrated **[BenchBear](https://github.com/morganlowe/BenchBear)** Rust inventory, storage bin, supplier, cost, BOM, and 1D/2D thermal barcode engine (`http://127.0.0.1:8090`).
+* **§ 4. BenchBear Project Wiki & Inventory (`kodiak-benchbear`):** An optional, loosely coupled companion subsystem that pairs **[MkDocs Material](https://squidfunk.github.io/mkdocs-material/)** project documentation (`http://benchbear.localhost:8000` / `http://127.0.0.1:8000`) with the integrated **[BenchBear](https://github.com/Aureustaur/BenchBear)** Rust inventory, storage bin, supplier, cost, BOM, and 1D/2D thermal barcode engine (`http://127.0.0.1:8090`).
 
 ---
 
@@ -98,7 +98,7 @@ Permissions are configured per whitelisted directory and never escalate without 
 
 ### BenchBear Inventory, Locations, Suppliers, Costs & Thermal Barcodes (v1.3.0)
 
-Integrated directly from **[BenchBear](https://github.com/morganlowe/BenchBear)** (`benchbear v1.0.0`) inside `BenchBear/`:
+Integrated directly from **[BenchBear](https://github.com/Aureustaur/BenchBear)** (`benchbear v1.0.0`) inside `BenchBear/`:
 
 * **Portable SQLite Inventory & Markdown Sync:** Stores parts, bins, suppliers, quotes, BOMs, and stock movements in `inventory.db` (`PRAGMA journal_mode = DELETE`, `PRAGMA synchronous = FULL` for clean Nextcloud/Syncthing sync), mirroring atomic `snapshot.json` exports and Markdown tables (`inventory/` and `docs/inventory/`).
 * **Storage Locations & Bins:** Structured bin records (`code`, `area`, `rack`, `drawer`, `BIN:<CODE>` barcodes) with per-bin SKU counts, unit totals, and valuation rollups.
@@ -137,7 +137,7 @@ Integrated directly from **[BenchBear](https://github.com/morganlowe/BenchBear)*
 
 ## Prebuilt Packages
 
-Download ready-to-run binaries from the [**GitHub Releases**](https://github.com/morganlowe/Kodiak/releases) page. Select your operating system below for installation commands:
+Download ready-to-run binaries from the [**GitHub Releases**](https://github.com/Aureustaur/Kodiak/releases) page. Select your operating system below for installation commands:
 
 <details open>
 <summary><strong>Arch Linux & Derivatives (CachyOS, EndeavourOS, Manjaro)</strong></summary>
@@ -156,7 +156,7 @@ sudo pacman -U kodiak-1.3.7-1-x86_64.pkg.tar.zst
 To build and install directly from source via `makepkg` / `make`:
 
 ```bash
-git clone https://github.com/morganlowe/Kodiak.git
+git clone https://github.com/Aureustaur/Kodiak.git
 cd Kodiak
 make install
 ```
@@ -191,10 +191,10 @@ sudo apt-get install -f
 <summary><strong>Windows 10 & 11 (NSIS Setup Installers)</strong></summary>
 <br />
 
-Two Windows NSIS installers are published on [GitHub Releases](https://github.com/morganlowe/Kodiak/releases):
+Two Windows NSIS installers are published on [GitHub Releases](https://github.com/Aureustaur/Kodiak/releases):
 
 * **Full Bundle (With BenchBear):** **`Kodiak_1.3.7_x64-with-benchbear-setup.exe`**
-  * Packages the **Kodiak** desktop orchestrator, the BenchBear project wiki runner (`kodiak-benchbear.exe`), and the **[BenchBear](https://github.com/morganlowe/BenchBear)** inventory & barcode binary (`benchbear.exe`).
+  * Packages the **Kodiak** desktop orchestrator, the BenchBear project wiki runner (`kodiak-benchbear.exe`), and the **[BenchBear](https://github.com/Aureustaur/BenchBear)** inventory & barcode binary (`benchbear.exe`).
   * Zero Python or pip setup required: includes an embedded MkDocs Material runtime, Sync API, SQLite inventory hub, and automated catalog generator.
 * **Core Orchestrator Only (Without BenchBear):** **`Kodiak_1.3.7_x64-without-benchbear-setup.exe`**
   * Smaller installer containing only the **Kodiak** desktop orchestrator without bundled **BenchBear** resources.
@@ -210,7 +210,7 @@ Two Windows NSIS installers are published on [GitHub Releases](https://github.co
 
 **Building from Source on Windows:**
 ```powershell
-git clone [https://github.com/morganlowe/Kodiak.git](https://github.com/morganlowe/Kodiak.git)
+git clone [https://github.com/Aureustaur/Kodiak.git](https://github.com/Aureustaur/Kodiak.git)
 cd Kodiak
 npm install
 npm run build
@@ -254,7 +254,7 @@ ollama pull qwen2.5-coder:7b
 ollama pull qwen2.5-coder:14b
 
 # 2. Clone and install frontend dependencies
-git clone [https://github.com/morganlowe/Kodiak.git](https://github.com/morganlowe/Kodiak.git)
+git clone [https://github.com/Aureustaur/Kodiak.git](https://github.com/Aureustaur/Kodiak.git)
 cd Kodiak
 npm install
 
@@ -277,9 +277,9 @@ The compiled binary is output to `src-tauri/target/release/kodiak`. A default co
 
 ![Kodiak BenchBear Interface](docs/screenshots/wiki.png)
 
-For makers, embedded engineers, and polyglot developers, project catalogs fragment quickly across Git repositories, datasheets, parts bins, and BOM spreadsheets. **BenchBear** is an optional, 100% local companion subsystem (packaged as `kodiak-benchbear`) that monitors your project directories, indexes schematics/manuals, uses local Ollama models to generate standardized documentation, and embeds the standalone **[BenchBear](https://github.com/morganlowe/BenchBear)** Rust inventory, storage bin, supplier, cost, BOM, and thermal barcode engine.
+For makers, embedded engineers, and polyglot developers, project catalogs fragment quickly across Git repositories, datasheets, parts bins, and BOM spreadsheets. **BenchBear** is an optional, 100% local companion subsystem (packaged as `kodiak-benchbear`) that monitors your project directories, indexes schematics/manuals, uses local Ollama models to generate standardized documentation, and embeds the standalone **[BenchBear](https://github.com/Aureustaur/BenchBear)** Rust inventory, storage bin, supplier, cost, BOM, and thermal barcode engine.
 
-> **Standalone Project:** The inventory, locations, suppliers, costs, BOM, and barcode label engine is developed in **[github.com/morganlowe/BenchBear](https://github.com/morganlowe/BenchBear)** and synced directly into Kodiak's `BenchBear/` subsystem.
+> **Standalone Project:** The inventory, locations, suppliers, costs, BOM, and barcode label engine is developed in **[github.com/Aureustaur/BenchBear](https://github.com/Aureustaur/BenchBear)** and synced directly into Kodiak's `BenchBear/` subsystem.
 
 ### BenchBear Operations
 
@@ -331,7 +331,7 @@ For makers, embedded engineers, and polyglot developers, project catalogs fragme
 
 #### Five-Component Pipeline
 1. **MkDocs Material Documentation Engine (Port 8000):** Compiles structured Markdown into a fast static web app with instant search, category filtering, dark slate & burnt orange theme, live inventory KPI strip, and embedded `inventory-hub/` view.
-2. **[BenchBear](https://github.com/morganlowe/BenchBear) Rust Inventory & Barcode Engine (Port 8090):** Single Rust binary (`benchbear`) managing portable SQLite storage (`inventory.db`), atomic `snapshot.json` and Markdown exports, bin locations, multi-supplier quotes, URL product scraping, BOM cost rollups, Code 128/QR thermal labels (SVG/PDF/PNG/Phomemo), barcode decoding, and an 18-tool stdio MCP server.
+2. **[BenchBear](https://github.com/Aureustaur/BenchBear) Rust Inventory & Barcode Engine (Port 8090):** Single Rust binary (`benchbear`) managing portable SQLite storage (`inventory.db`), atomic `snapshot.json` and Markdown exports, bin locations, multi-supplier quotes, URL product scraping, BOM cost rollups, Code 128/QR thermal labels (SVG/PDF/PNG/Phomemo), barcode decoding, and an 18-tool stdio MCP server.
 3. **Sync & Asset Daemon (Port 8765):** Local Python REST service (`sync_api.py`) that discovers directories, serves raw project media/files, and preserves manual overrides in `project_overrides.json`.
 4. **Automated Directory Scanner (`wiki.sh sync` / `make_wiki.py`):** Exports BenchBear inventory Markdown tables, traverses your projects root, auto-categorizes repositories, and regenerates `projects.json` and `mkdocs.yml`.
 5. **Local AI Documentation Generator (`build_wiki.py`):** Feeds directory structures, code comments, and README excerpts to local Ollama (`qwen2.5-coder:7b`) to generate standardized engineering docs.
@@ -568,14 +568,14 @@ Kodiak supports native Linux desktops via WebKitGTK (<code>webkit2gtk-4.1</code>
 
 ## Contributing & Security
 
-Bug reports, security reviews, and pull requests are welcome at [github.com/morganlowe/Kodiak](https://github.com/morganlowe/Kodiak).
+Bug reports, security reviews, and pull requests are welcome at [github.com/Aureustaur/Kodiak](https://github.com/Aureustaur/Kodiak).
 
 1. Fork the repository and create a feature branch.
 2. Run `npm run tsc && cargo tauri dev` to verify your changes compile and pass checks.
 3. For behavioral changes, update `DECISIONS.md` and relevant documentation.
 4. Submit a Pull Request against `main` with a clear summary of changes.
 
-> **Security Vulnerability Reporting:** Found a vulnerability touching the grant matrix, deny-list, or filesystem boundaries? **Do not open a public issue.** Please report it privately via [GitHub Security Advisories](https://github.com/morganlowe/Kodiak/security/advisories).
+> **Security Vulnerability Reporting:** Found a vulnerability touching the grant matrix, deny-list, or filesystem boundaries? **Do not open a public issue.** Please report it privately via [GitHub Security Advisories](https://github.com/Aureustaur/Kodiak/security/advisories).
 
 ---
 

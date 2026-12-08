@@ -2,7 +2,7 @@
 name = "benchbear"
 version = "1.5.0"
 authors = ["Aureus K'Tharr"]
-repository = "https://github.com/morganlowe/BenchBear"
+repository = "https://github.com/Aureustaur/BenchBear"
 readme = "README.md"
 keywords = ["inventory", "barcode", "labels", "wiki", "electronics"]
 edition = "2021"

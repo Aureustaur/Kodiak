@@ -273,8 +273,6 @@ The compiled binary is output to `src-tauri/target/release/kodiak`. A default co
 
 ## BenchBear Companion (`kodiak-benchbear`)
 
-![BenchBear logo](docs/benchbear-logo.png)
-
 ![Kodiak BenchBear Interface](docs/screenshots/wiki.png)
 
 For makers, embedded engineers, and polyglot developers, project catalogs fragment quickly across Git repositories, datasheets, parts bins, and BOM spreadsheets. **BenchBear** is an optional, 100% local companion subsystem (packaged as `kodiak-benchbear`) that monitors your project directories, indexes schematics/manuals, uses local Ollama models to generate standardized documentation, and embeds the standalone **[BenchBear](https://github.com/Aureustaur/BenchBear)** Rust inventory, storage bin, supplier, cost, BOM, and thermal barcode engine.
@@ -622,7 +620,7 @@ You do not need a multi-GPU workstation or enterprise server rack to build and r
 
 <div align="center">
   <br />
-  <img src="src/assets/morninglion-industries-logo.png" alt="Morninglion Industries Logo" width="160" />
+  <img src="src/assets/bear-built-white.png" alt="Bear Built Logo" width="160" />
   <p><strong>Created and Engineered by Morgan Lowe</strong></p>
   <p><a href="#readme-top">↑ Back to top</a></p>
 </div>

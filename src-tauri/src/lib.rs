@@ -3083,11 +3083,12 @@ fn enqueue_mission_step(
     // stays in control of each approval before the next step starts.
     let item = state
         .queue
-        .enqueue_mission_step(prompt, record.project_root.clone(), true, link)?;
+        .enqueue_mission_step(prompt.clone(), record.project_root.clone(), true, link)?;
     state.missions.mutate(&record.mission_id, |mission| {
         mission.steps.push(mission::MissionStepRecord {
             step: index,
             title: step.title.trim().to_string(),
+            prompt,
             source: step.source.clone(),
             queue_id: Some(item.queue_id.clone()),
             status: "queued".to_string(),
@@ -3130,10 +3131,32 @@ async fn plan_next_mission_step(app: AppHandle, mission_id: String) {
         return;
     }
 
-    let docs = mission::collect_docs(&root, &record.doc_paths);
+    let raw_docs = mission::collect_docs(&root, &record.doc_paths);
     let done = mission::done_steps(&record);
+    let (docs, open_items) = mission::mark_done_docs(&raw_docs, &done);
+
+    // Nothing open in the list: stop without another planner call.
+    if open_items == Some(0) {
+        finish_mission(
+            &state,
+            &mission_id,
+            Some("No open items are left in the project list."),
+        );
+        append_journal_note(
+            "mission",
+            "mission_complete",
+            &format!(
+                "mission={} steps={} reason=list_empty",
+                mission_id,
+                record.steps.len()
+            ),
+        );
+        mission::emit_missions(Some(&app), &state.missions.get_all());
+        return;
+    }
+
     let index = record.steps.len() + 1;
-    let planner_prompt = mission::build_next_step_prompt(
+    let mut planner_prompt = mission::build_next_step_prompt(
         &record.goal,
         &record.summary,
         &docs,
@@ -3141,30 +3164,65 @@ async fn plan_next_mission_step(app: AppHandle, mission_id: String) {
         index,
         record.max_steps,
     );
+    if let Some(open) = open_items {
+        planner_prompt.push_str(&format!("Open list items left in the documents: {open}\n"));
+    }
 
-    let reply = pipeline::call_lumo_chat(
-        &cfg,
-        "mission",
-        prompts::MISSION_SYSTEM_PROMPT,
-        &planner_prompt,
-    )
-    .await;
-    let plan = match reply {
-        Ok(raw) => match mission::parse_next_step(&raw) {
-            Ok(plan) => plan,
+    // Ask until the planner returns an open step. A local planner can repeat a
+    // finished item, because the steps do not edit the documents themselves.
+    let mut asks = 0;
+    let plan = loop {
+        asks += 1;
+        let reply = pipeline::call_lumo_chat(
+            &cfg,
+            "mission",
+            prompts::MISSION_SYSTEM_PROMPT,
+            &planner_prompt,
+        )
+        .await;
+        let parsed = match reply {
+            Ok(raw) => match mission::parse_next_step(&raw) {
+                Ok(plan) => plan,
+                Err(err) => {
+                    let reason = format!("Could not plan step {index}: {err}");
+                    stop_mission(&state, &mission_id, &reason);
+                    mission::emit_missions(Some(&app), &state.missions.get_all());
+                    return;
+                }
+            },
             Err(err) => {
                 let reason = format!("Could not plan step {index}: {err}");
                 stop_mission(&state, &mission_id, &reason);
                 mission::emit_missions(Some(&app), &state.missions.get_all());
                 return;
             }
-        },
-        Err(err) => {
-            let reason = format!("Could not plan step {index}: {err}");
-            stop_mission(&state, &mission_id, &reason);
+        };
+        let repeat = parsed
+            .step
+            .as_ref()
+            .is_some_and(|step| mission::is_repeat_step(step, &done));
+        if !repeat {
+            break parsed;
+        }
+        if asks >= 2 {
+            let reason = "The planner kept choosing a step that is already finished, so the mission stopped.";
+            stop_mission(&state, &mission_id, reason);
+            append_journal_note(
+                "mission",
+                "mission_repeat_stopped",
+                &format!("mission={} step={}", mission_id, index),
+            );
             mission::emit_missions(Some(&app), &state.missions.get_all());
             return;
         }
+        let repeated = parsed
+            .step
+            .as_ref()
+            .map(|step| step.title.trim().to_string())
+            .unwrap_or_default();
+        planner_prompt.push_str(&format!(
+            "\nYou just returned a step that is already finished: {repeated}\nReturn a different open item, or done true when nothing is left.\n"
+        ));
     };
 
     // The user may have stopped the mission while the planner was working.
@@ -3958,8 +4016,61 @@ fn skip_update_version(
     Ok(guard.clone())
 }
 
+/// A mission start given on the command line, for scripted runs.
+struct MissionArgs {
+    prompt: String,
+    project: Option<String>,
+    max_steps: Option<usize>,
+    cruise: bool,
+}
+
+/// Reads `--mission <goal> [--project <path>] [--max-steps N] [--cruise]`.
+fn parse_mission_args() -> Option<MissionArgs> {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let mut prompt: Option<String> = None;
+    let mut project: Option<String> = None;
+    let mut max_steps: Option<usize> = None;
+    let mut cruise = false;
+    let mut idx = 0;
+    while idx < args.len() {
+        let arg = args[idx].as_str();
+        if arg == "--mission" {
+            prompt = args.get(idx + 1).cloned();
+            idx += 2;
+        } else if arg == "--project" {
+            project = args.get(idx + 1).cloned();
+            idx += 2;
+        } else if arg == "--max-steps" {
+            max_steps = args.get(idx + 1).and_then(|v| v.parse().ok());
+            idx += 2;
+        } else if arg == "--cruise" {
+            cruise = true;
+            idx += 1;
+        } else if let Some(value) = arg.strip_prefix("--mission=") {
+            prompt = Some(value.to_string());
+            idx += 1;
+        } else if let Some(value) = arg.strip_prefix("--project=") {
+            project = Some(value.to_string());
+            idx += 1;
+        } else {
+            idx += 1;
+        }
+    }
+    let prompt = prompt?.trim().to_string();
+    if prompt.is_empty() {
+        return None;
+    }
+    Some(MissionArgs {
+        prompt,
+        project,
+        max_steps,
+        cruise,
+    })
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let launch_mission = parse_mission_args();
     if let Err(e) = migration::run_migration_if_needed() {
         eprintln!("Kodiak migration warning/error: {e}");
     }
@@ -3975,11 +4086,41 @@ pub fn run() {
 
     let app = tauri::Builder::default()
         .manage(app_state)
-        .setup(|app| {
+        .setup(move |app| {
             let handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {
                 start_background_queue_worker(handle).await;
             });
+            if let Some(launch) = launch_mission {
+                let handle = app.handle().clone();
+                tauri::async_runtime::spawn(async move {
+                    if launch.cruise {
+                        handle
+                            .state::<AppState>()
+                            .cruise_control
+                            .store(true, Ordering::SeqCst);
+                    }
+                    tokio::time::sleep(tokio::time::Duration::from_millis(2000)).await;
+                    let state = handle.state::<AppState>();
+                    let started = start_mission(
+                        handle.clone(),
+                        state,
+                        launch.prompt.clone(),
+                        launch.project.clone(),
+                        None,
+                        launch.max_steps,
+                    )
+                    .await;
+                    match started {
+                        Ok(res) => eprintln!(
+                            "[kodiak] mission {} started: {} step queued",
+                            res.mission_id,
+                            res.items.len()
+                        ),
+                        Err(err) => eprintln!("[kodiak] mission did not start: {err}"),
+                    }
+                });
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

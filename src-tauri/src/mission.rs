@@ -85,6 +85,7 @@ pub struct MissionDoc {
 pub struct DoneStep {
     pub step: usize,
     pub title: String,
+    pub prompt: String,
     pub source: Option<String>,
 }
 
@@ -111,6 +112,9 @@ impl Default for MissionStatus {
 pub struct MissionStepRecord {
     pub step: usize,
     pub title: String,
+    /// The instruction the step was queued with.
+    #[serde(default)]
+    pub prompt: String,
     #[serde(default)]
     pub source: Option<String>,
     #[serde(default)]
@@ -331,6 +335,7 @@ pub fn done_steps(record: &MissionRecord) -> Vec<DoneStep> {
         .map(|s| DoneStep {
             step: s.step,
             title: s.title.clone(),
+            prompt: s.prompt.clone(),
             source: s.source.clone(),
         })
         .collect()
@@ -456,15 +461,19 @@ pub fn build_next_step_prompt(
     if done.is_empty() {
         out.push_str("Steps finished so far: none. Plan the first step.\n\n");
     } else {
-        out.push_str("Steps finished so far (do not plan these again):\n");
+        out.push_str("Steps finished so far. Treat every item below as done:\n");
         for step in done {
-            out.push_str(&format!("{}. {}", step.step, step.title.trim()));
-            if let Some(source) = step.source.as_deref().filter(|s| !s.trim().is_empty()) {
-                out.push_str(&format!(" (from {})", source.trim()));
+            out.push_str(&format!("{}. {}\n", step.step, step.title.trim()));
+            let brief: String = step.prompt.trim().chars().take(200).collect();
+            if !brief.is_empty() {
+                out.push_str(&format!("   Did: {brief}\n"));
             }
-            out.push('\n');
+            if let Some(source) = step.source.as_deref().filter(|s| !s.trim().is_empty()) {
+                out.push_str(&format!("   Source: {}\n", source.trim()));
+            }
         }
         out.push('\n');
+        out.push_str("The steps do not edit the documents, so a finished item can still look open below. Skip it anyway.\n\n");
     }
 
     if docs.is_empty() {
@@ -482,7 +491,7 @@ pub fn build_next_step_prompt(
     }
 
     out.push_str(
-        "\nReturn the single next step that is still open. If nothing is open, return done true with no step.\n",
+        "\nReturn the single next step that is still open after the finished steps above. If every item is done, return done true with no step. Never return a finished step.\n",
     );
     out
 }
@@ -527,6 +536,124 @@ pub fn clamp_max_steps(requested: Option<usize>) -> usize {
     requested
         .unwrap_or(DEFAULT_MAX_STEPS)
         .clamp(1, MAX_STEPS_LIMIT)
+}
+
+/// Marks the document list items that finished steps already covered and counts
+/// the open items left.
+///
+/// The steps do not edit the documents, so a local planner keeps seeing the same
+/// open items. Marking them done makes "the list is empty" visible in the text.
+/// Returns `None` when the documents have no list items to count.
+pub fn mark_done_docs(docs: &[MissionDoc], done: &[DoneStep]) -> (Vec<MissionDoc>, Option<usize>) {
+    let mut open_total = 0usize;
+    let mut saw_item = false;
+    let mut out = Vec::with_capacity(docs.len());
+
+    for doc in docs {
+        let mut lines: Vec<String> = Vec::new();
+        for line in doc.content.lines() {
+            if !is_list_item(line) {
+                lines.push(line.to_string());
+                continue;
+            }
+            saw_item = true;
+            match done.iter().find(|step| covers_line(line, step)) {
+                Some(step) => lines.push(format!("{line} [DONE in step {}]", step.step)),
+                None => {
+                    open_total += 1;
+                    lines.push(line.to_string());
+                }
+            }
+        }
+        out.push(MissionDoc {
+            path: doc.path.clone(),
+            content: lines.join("\n"),
+            truncated: doc.truncated,
+        });
+    }
+
+    (out, if saw_item { Some(open_total) } else { None })
+}
+
+fn is_list_item(line: &str) -> bool {
+    let trimmed = line.trim_start();
+    if trimmed.starts_with("- ") || trimmed.starts_with("* ") || trimmed.starts_with("+ ") {
+        return true;
+    }
+    let digits: String = trimmed.chars().take_while(|c| c.is_ascii_digit()).collect();
+    !digits.is_empty() && trimmed[digits.len()..].starts_with(". ")
+}
+
+/// True when a finished step already did this list item.
+///
+/// A file path in both texts decides it. Otherwise the wording must match closely.
+fn covers_line(line: &str, step: &DoneStep) -> bool {
+    let step_text = format!("{} {}", step.title, step.prompt);
+    let line_paths = paths_in(line);
+    let step_paths = paths_in(&step_text);
+    if !line_paths.is_empty() && !step_paths.is_empty() {
+        return line_paths.iter().any(|path| step_paths.contains(path));
+    }
+    similarity(&words(line), &words(&step_text)) >= 0.8
+}
+
+/// File and folder paths mentioned in a line of text.
+fn paths_in(text: &str) -> Vec<String> {
+    text.split(|c: char| c.is_whitespace() || c == '`' || c == '(' || c == ')' || c == ',' || c == '"')
+        .map(|token| token.trim_matches(|c: char| c == '.' || c == ':' || c == ';').to_lowercase())
+        .filter(|token| {
+            let has_dot = token.contains('.');
+            let extension = token.rsplit('.').next().unwrap_or("");
+            has_dot && extension.len() >= 2 && extension.len() <= 5 && extension.chars().all(|c| c.is_alphanumeric())
+        })
+        .collect()
+}
+
+/// True when the planner returned a step that already finished.
+///
+/// The project documents are not edited by the steps, so a model can pick the
+/// same item again. Compare the title and the instruction, so a new step on the
+/// same file is still allowed when the wording and the work differ.
+pub fn is_repeat_step(step: &MissionStepPlan, done: &[DoneStep]) -> bool {
+    let title = words(&step.title);
+    if title.is_empty() {
+        return false;
+    }
+    let body = words(&format!("{} {}", step.title, step.prompt));
+    done.iter().any(|previous| {
+        let previous_title = words(&previous.title);
+        if !previous_title.is_empty() && previous_title == title {
+            return true;
+        }
+        let previous_body = words(&format!("{} {}", previous.title, previous.prompt));
+        similarity(&body, &previous_body) >= 0.8
+    })
+}
+
+fn words(text: &str) -> Vec<String> {
+    text.to_lowercase()
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| w.len() > 2)
+        .map(|w| w.to_string())
+        .collect()
+}
+
+fn similarity(a: &[String], b: &[String]) -> f64 {
+    if a.is_empty() || b.is_empty() {
+        return 0.0;
+    }
+    let mut used = vec![false; b.len()];
+    let mut common = 0usize;
+    for word in a {
+        for (idx, other) in b.iter().enumerate() {
+            if !used[idx] && other == word {
+                used[idx] = true;
+                common += 1;
+                break;
+            }
+        }
+    }
+    (2.0 * common as f64) / ((a.len() + b.len()) as f64)
 }
 
 /// Builds the prompt for one queue step of a mission.
@@ -619,12 +746,72 @@ mod tests {
         let done = vec![DoneStep {
             step: 1,
             title: "Ship the parser".to_string(),
+            prompt: "Ship the parser in src/parse.rs".to_string(),
             source: Some("roadmap.md".to_string()),
         }];
         let prompt = build_next_step_prompt("Finish the roadmap", "Do the list", &docs, &done, 2, 8);
         assert!(prompt.contains("You plan step 2 only"));
         assert!(prompt.contains("1. Ship the parser"));
         assert!(prompt.contains("Write docs"));
+    }
+
+    #[test]
+    fn marks_finished_items_and_counts_open_ones() {
+        let docs = vec![MissionDoc {
+            path: "roadmap.md".to_string(),
+            content: "# Roadmap\n\n- Create notes/step-one.txt with the line step one done.\n- Create notes/step-two.txt with the line step two done.\n"
+                .to_string(),
+            truncated: false,
+        }];
+        let done = vec![DoneStep {
+            step: 1,
+            title: "Create `notes/step-one.txt`".to_string(),
+            prompt: "Create the file notes/step-one.txt with the single line step one done."
+                .to_string(),
+            source: Some("roadmap.md".to_string()),
+        }];
+
+        let (marked, open) = mark_done_docs(&docs, &done);
+        assert_eq!(open, Some(1));
+        assert!(marked[0].content.contains("[DONE in step 1]"));
+        assert!(marked[0].content.contains("notes/step-two.txt with the line step two done."));
+        assert!(!marked[0].content.contains("step-two.txt with the line step two done. [DONE"));
+
+        let both = vec![done[0].clone(), DoneStep {
+            step: 2,
+            title: "Create `notes/step-two.txt`".to_string(),
+            prompt: "Create the file notes/step-two.txt with the single line step two done."
+                .to_string(),
+            source: Some("roadmap.md".to_string()),
+        }];
+        let (_, open_both) = mark_done_docs(&docs, &both);
+        assert_eq!(open_both, Some(0));
+    }
+
+    #[test]
+    fn detects_a_repeated_finished_step() {
+        let done = vec![DoneStep {
+            step: 1,
+            title: "Create step-one.txt".to_string(),
+            prompt: "Create the file notes/step-one.txt with the single line step one done."
+                .to_string(),
+            source: Some("roadmap.md".to_string()),
+        }];
+        let same = MissionStepPlan {
+            title: "Create step-one.txt".to_string(),
+            prompt: "Create the file notes/step-one.txt with the single line step one done."
+                .to_string(),
+            source: Some("roadmap.md".to_string()),
+        };
+        assert!(is_repeat_step(&same, &done));
+
+        let next = MissionStepPlan {
+            title: "Add tests for the parser".to_string(),
+            prompt: "Add unit tests for notes/step-two.txt handling in src/parse.rs."
+                .to_string(),
+            source: Some("roadmap.md".to_string()),
+        };
+        assert!(!is_repeat_step(&next, &done));
     }
 
     #[test]

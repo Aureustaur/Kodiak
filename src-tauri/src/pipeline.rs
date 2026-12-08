@@ -2131,9 +2131,11 @@ pub async fn call_lumo_chat(
         .map_err(|e| format!("HTTP client error: {e}"))?;
 
     let url = format!("{}/chat/completions", cfg.lumo_url.trim_end_matches('/'));
-    let model = match cfg.cloud_model.trim().to_ascii_lowercase().as_str() {
-        "lumo" | "lumo-lite" | "lumo-max" => cfg.cloud_model.trim().to_ascii_lowercase(),
-        _ => "lumo".to_string(),
+    // Send the model the user configured. An OpenAI-compatible endpoint such as
+    // Ollama rejects the old forced "lumo" name with HTTP 404.
+    let model = match cfg.cloud_model.trim() {
+        "" => "lumo".to_string(),
+        configured => configured.to_string(),
     };
 
     let payload = json!({

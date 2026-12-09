@@ -16,12 +16,28 @@
 
   ---
 
-  [Why Kodiak](#why-kodiak) · [Security Model](#the-four-charter-security-model) · [Architecture](#system-architecture) · [Features](#feature-highlights) · [Packages](#prebuilt-packages) · [Quick Start](#quick-start-from-source) · [BenchBear](#benchbear-companion-kodiak-benchbear) · [Config](#configuration-reference) · [FAQ](#faq)
+  [Why Kodiak](#why-kodiak) · [Bear Built Ecosystem](#bear-built-ecosystem) · [Security Model](#the-four-charter-security-model) · [Architecture](#system-architecture) · [Features](#feature-highlights) · [Packages](#prebuilt-packages) · [Quick Start](#quick-start-from-source) · [BenchBear](#benchbear-companion-kodiak-benchbear) · [Config](#configuration-reference) · [FAQ](#faq)
 </div>
 
 ---
 
 ![Kodiak Workbench Interface](docs/screenshots/kodiak-ui.png)
+
+---
+
+## Bear Built Ecosystem
+
+Kodiak sits alongside the Bear Built suite of local-first creative and hardware desktop tools, each maintained as an independent repository:
+
+| Application | Focus | Repository |
+| :--- | :--- | :--- |
+| **Kodiak** | Local-first AI task delegation workbench and autonomous desktop orchestrator | **This repository** |
+| **[BenchBear](https://github.com/Aureustaur/BenchBear)** | Hardware project wiki, parts inventory, BOMs, and driverless thermal barcode labels | `Aureustaur/BenchBear` |
+| **[ImageBear](https://github.com/Aureustaur/ImageBear)** | Raster and vector image editing, text, layer styles, and animation (`editor-core`) | `Aureustaur/ImageBear` |
+| **[InkBear](https://github.com/Aureustaur/InkBear)** | Layer-based painting and illustration studio built on `editor-core` | `Aureustaur/InkBear` |
+| **[CutBear](https://github.com/Aureustaur/CutBear)** | Sign-vinyl cutting, nesting, preflight, and HP-GL / GP-GL / DMPL plotter output | `Aureustaur/CutBear` |
+| **[SliceBear](https://github.com/Aureustaur/SliceBear)** | Deterministic Rust 3D slicer for TOML-described Klipper/Marlin printers | `Aureustaur/SliceBear` |
+| **[SyncBear](https://github.com/Aureustaur/SyncBear)** | Strictly RAM-capped multi-provider and local/NAS file sync engine | `Aureustaur/SyncBear` |
 
 ---
 
@@ -620,7 +636,11 @@ You do not need a multi-GPU workstation or enterprise server rack to build and r
 
 <div align="center">
   <br />
-  <img src="src/assets/bear-built-white.png" alt="Bear Built Logo" width="160" />
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/bear-built-logo-dark.png" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/bear-built-logo-light.png" />
+    <img src="assets/bear-built-logo-dark.png" alt="Bear Built" width="180" />
+  </picture>
   <p><strong>Created and Engineered by Aureus K'Tharr</strong></p>
   <p><a href="#readme-top">↑ Back to top</a></p>
 </div>

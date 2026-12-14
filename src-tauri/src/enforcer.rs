@@ -691,6 +691,37 @@ pub fn evaluate_action(
     }
 }
 
+/// Build the audit entry for one decision. One place owns the journal fields,
+/// so a test can inspect an entry before it is written.
+pub fn build_journal_entry(
+    task_id: &str,
+    step_id: usize,
+    action_class: ActionClass,
+    target_path: &str,
+    command_or_summary: &str,
+    directory: &str,
+    grant_level: GrantLevel,
+    cruise_control: bool,
+    dry_run: bool,
+    decision: &str,
+    reason: &str,
+) -> JournalEntry {
+    JournalEntry {
+        timestamp: Utc::now().to_rfc3339(),
+        task_id: task_id.to_string(),
+        step_id,
+        action_class,
+        target_path: target_path.to_string(),
+        command_or_summary: command_or_summary.to_string(),
+        directory: directory.to_string(),
+        grant_level: grant_level.to_string(),
+        cruise_control,
+        dry_run,
+        decision: decision.to_string(),
+        reason: reason.to_string(),
+    }
+}
+
 pub fn log_decision(
     task_id: &str,
     step_id: usize,
@@ -704,21 +735,19 @@ pub fn log_decision(
     decision: &str,
     reason: &str,
 ) {
-    let entry = JournalEntry {
-        timestamp: Utc::now().to_rfc3339(),
-        task_id: task_id.to_string(),
+    append_journal(&build_journal_entry(
+        task_id,
         step_id,
         action_class,
-        target_path: target_path.to_string(),
-        command_or_summary: command_or_summary.to_string(),
-        directory: directory.to_string(),
-        grant_level: grant_level.to_string(),
+        target_path,
+        command_or_summary,
+        directory,
+        grant_level,
         cruise_control,
         dry_run,
-        decision: decision.to_string(),
-        reason: reason.to_string(),
-    };
-    append_journal(&entry);
+        decision,
+        reason,
+    ));
 }
 
 #[cfg(test)]

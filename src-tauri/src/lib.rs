@@ -1898,12 +1898,14 @@ pub async fn apply_card_approval(
     save_and_return_record(record)
 }
 
-pub fn apply_card_rejection(
+/// Reject a card and build the journal entry that records it. This does no
+/// disk write, so a test can check the audit trail without a live app.
+fn build_card_rejection(
     cruise: bool,
     mut record: TaskRecord,
     card_id: &str,
     reason: &str,
-) -> Result<TaskRecord, String> {
+) -> Result<(TaskRecord, JournalEntry), String> {
     let card_idx = record
         .action_cards
         .iter()
@@ -1927,7 +1929,7 @@ pub fn apply_card_rejection(
         "rejected"
     };
 
-    log_decision(
+    let entry = enforcer::build_journal_entry(
         &record.task_id,
         card.step_id,
         card.action_class,
@@ -1984,6 +1986,18 @@ pub fn apply_card_rejection(
         .filter(|c| c.status == "pending_approval")
         .count();
 
+    Ok((record, entry))
+}
+
+/// Reject a card, write the decision to the journal, and save the record.
+pub fn apply_card_rejection(
+    cruise: bool,
+    record: TaskRecord,
+    card_id: &str,
+    reason: &str,
+) -> Result<TaskRecord, String> {
+    let (record, entry) = build_card_rejection(cruise, record, card_id, reason)?;
+    enforcer::append_journal(&entry);
     save_and_return_record(record)
 }
 
@@ -5586,6 +5600,70 @@ cloud_model = "lumo"
             err.contains("connection_refused"),
             "Error must classify as connection_refused, got: {err}"
         );
+    }
+
+    /// A task with one pending overwrite card, ready to reject.
+    #[allow(dead_code)]
+    fn rejectable_record() -> TaskRecord {
+        use crate::history::ActionCard;
+
+        let mut record = TaskRecord::default();
+        record.task_id = "task-reason".to_string();
+        let mut card = ActionCard::default();
+        card.card_id = "card-1".to_string();
+        card.step_id = 1;
+        card.status = "pending_approval".to_string();
+        card.action_class = ActionClass::Overwrite;
+        card.target_path = "src/main.rs".to_string();
+        card.title = "Rewrite src/main.rs".to_string();
+        card.directory = "/tmp/proj-reason".to_string();
+        record.action_cards = vec![card];
+        record
+    }
+
+    /// The reason a user types on a reject must reach the journal entry that
+    /// the app writes for that card, so the audit trail holds it.
+    #[test]
+    fn test_rejected_card_typed_reason_reaches_the_journal_entry() {
+        use crate::enforcer::append_journal_to_path;
+
+        let typed = "Needs a test first.";
+        let (updated, entry) = build_card_rejection(false, rejectable_record(), "card-1", typed)
+            .expect("rejection must succeed");
+
+        assert_eq!(entry.decision, "rejected");
+        assert_eq!(entry.reason, typed);
+        assert_eq!(entry.task_id, "task-reason");
+        assert_eq!(updated.action_cards[0].status, "rejected");
+        assert_eq!(updated.action_cards[0].decision_reason, typed);
+
+        // The journal line, as written to disk, still holds the typed reason.
+        let path = std::env::temp_dir().join(format!(
+            "kodiak_journal_reason_{}.jsonl",
+            std::process::id()
+        ));
+        let _ = fs::remove_file(&path);
+        append_journal_to_path(&entry, &path);
+        let raw = fs::read_to_string(&path).expect("journal file must exist");
+        let line = raw.lines().next().expect("journal must hold one line");
+        let parsed: JournalEntry = serde_json::from_str(line).expect("journal line must parse");
+        assert_eq!(parsed.reason, typed);
+        assert_eq!(parsed.decision, "rejected");
+        let _ = fs::remove_file(&path);
+    }
+
+    /// An empty or whitespace reason must still leave clear default text in the
+    /// journal entry, so the audit trail never shows a blank reason.
+    #[test]
+    fn test_rejected_card_without_reason_uses_default_journal_text() {
+        let expected = "Rejected by user (no reason specified)";
+        for typed in ["", "   ", "\n\t"] {
+            let (updated, entry) = build_card_rejection(false, rejectable_record(), "card-1", typed)
+                .expect("rejection must succeed");
+            assert_eq!(entry.decision, "rejected");
+            assert_eq!(entry.reason, expected, "typed reason was {typed:?}");
+            assert_eq!(updated.action_cards[0].decision_reason, expected);
+        }
     }
 
     #[tokio::test]

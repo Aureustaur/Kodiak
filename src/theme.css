@@ -1612,6 +1612,17 @@ body {
   padding: 0.25rem 0.45rem;
 }
 
+.inbox-reject-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+}
+
+.inbox-reject-preset {
+  font-size: 0.72rem;
+  padding: 0.15rem 0.45rem;
+}
+
 .inbox-group {
   display: flex;
   flex-direction: column;

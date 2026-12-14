@@ -6340,6 +6340,11 @@ function renderQueueDrawer(): string {
           <div class="inbox-batch-actions">
             ${state.inboxRejectOpen
               ? `<div class="inbox-reject-form">
+                  <div class="inbox-reject-presets" role="group" aria-label="Reason presets">
+                    <button type="button" class="btn btn--sm inbox-reject-preset" data-reason="Needs a test first">Needs a test first</button>
+                    <button type="button" class="btn btn--sm inbox-reject-preset" data-reason="Wrong file">Wrong file</button>
+                    <button type="button" class="btn btn--sm inbox-reject-preset" data-reason="Too risky">Too risky</button>
+                  </div>
                   <input class="inbox-reject-input" type="text" maxlength="160" placeholder="Short reason (optional)" aria-label="Reason for rejecting the selected cards" />
                   <button type="button" id="inbox-batch-reject-confirm-btn" class="btn btn--sm btn--bad" ${state.batchApproving ? 'disabled' : ''}>Reject with reason</button>
                   <button type="button" id="inbox-batch-reject-cancel-btn" class="btn btn--sm">Cancel</button>
@@ -9706,6 +9711,16 @@ function bindEvents(): void {
   document.getElementById("inbox-batch-reject-cancel-btn")?.addEventListener("click", () => {
     state.inboxRejectOpen = false;
     renderApp();
+  });
+  // Presets fill the field. The user still confirms, so a misclick cannot
+  // reject work.
+  document.querySelectorAll<HTMLElement>(".inbox-reject-preset").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const input = document.querySelector<HTMLInputElement>(".inbox-reject-input");
+      if (!input) return;
+      input.value = btn.getAttribute("data-reason") ?? "";
+      input.focus();
+    });
   });
   document.querySelector<HTMLInputElement>(".inbox-reject-input")?.addEventListener("keydown", (e) => {
     if (e.key === "Enter") {

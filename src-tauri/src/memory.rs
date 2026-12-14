@@ -276,6 +276,12 @@ pub fn serialize_memory_file(entry: &MemoryEntry) -> String {
     )
 }
 
+/// True when a memory is a project recipe. Recipes are stored as memories, but
+/// they are only prompt text. They must not enter task context or the Memory Bank views.
+pub fn is_recipe_memory(entry: &MemoryEntry) -> bool {
+    entry.tags.iter().any(|t| t.eq_ignore_ascii_case("recipe"))
+}
+
 pub fn load_all_memories() -> Result<Vec<MemoryEntry>, String> {
     let dir = memory_dir_path()?;
     let entries = fs::read_dir(&dir)
@@ -292,6 +298,14 @@ pub fn load_all_memories() -> Result<Vec<MemoryEntry>, String> {
     }
     list.sort_by(|a, b| a.title.to_lowercase().cmp(&b.title.to_lowercase()));
     Ok(list)
+}
+
+/// Loads memories that may enter task context. Recipes are left out.
+pub fn load_context_memories() -> Result<Vec<MemoryEntry>, String> {
+    Ok(load_all_memories()?
+        .into_iter()
+        .filter(|m| !is_recipe_memory(m))
+        .collect())
 }
 
 /// Strips ANSI escape sequences (e.g. CSI codes `\x1b[...m`) from a string (§5 Slice 2.4).
@@ -894,6 +908,44 @@ mod memory_tests {
         assert!(catalog.contains("@frank-base-specs"));
         assert!(catalog.contains("cloud_share=no (local-only)"));
         assert!(catalog.contains("cloud_share=yes"));
+    }
+
+    #[test]
+    fn test_recipe_memories_are_kept_out_of_context() {
+        let recipe = MemoryEntry {
+            id: "recipe-run-tests".to_string(),
+            title: "Run the tests".to_string(),
+            tags: vec!["recipe".to_string()],
+            scope: "project:/tmp/test-project".to_string(),
+            cloud_share: false,
+            updated: "2026-12-13T13:00:00Z".to_string(),
+            body: MemoryBody("Run the test suite.".to_string()),
+            warning: None,
+        };
+        let note = MemoryEntry {
+            id: "project-notes".to_string(),
+            title: "Project notes".to_string(),
+            tags: vec!["notes".to_string()],
+            scope: "project:/tmp/test-project".to_string(),
+            cloud_share: false,
+            updated: "2026-12-13T13:00:00Z".to_string(),
+            body: MemoryBody("Real project memory.".to_string()),
+            warning: None,
+        };
+
+        assert!(is_recipe_memory(&recipe));
+        assert!(is_recipe_memory(&MemoryEntry {
+            tags: vec!["Recipe".to_string()],
+            ..recipe.clone()
+        }));
+        assert!(!is_recipe_memory(&note));
+
+        let context: Vec<MemoryEntry> = vec![recipe, note]
+            .into_iter()
+            .filter(|m| !is_recipe_memory(m))
+            .collect();
+        assert_eq!(context.len(), 1);
+        assert_eq!(context[0].id, "project-notes");
     }
 
     #[test]

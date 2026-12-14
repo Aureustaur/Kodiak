@@ -14,7 +14,7 @@ use crate::history::{
     VerificationResult,
 };
 use crate::memory::{
-    build_cloud_memory_catalog, build_local_memory_context, load_all_memories, match_memories,
+    build_cloud_memory_catalog, build_local_memory_context, load_context_memories, match_memories,
     resolve_step_memories,
 };
 use crate::prompts::{
@@ -3424,7 +3424,7 @@ pub async fn run_interpret_stage_with_context(
         format!("[\"{}\"]", pipeline_generated.join("\", \""))
     };
 
-    let all_memories = load_all_memories().unwrap_or_default();
+    let all_memories = load_context_memories().unwrap_or_default();
     let (_matched_memories, explicit_refs) = match_memories(&all_memories, prompt, project_root);
     let memory_catalog = build_cloud_memory_catalog(&all_memories);
 
@@ -3631,7 +3631,7 @@ pub async fn run_execute_stage_advanced(
     let pipeline_generated = get_pipeline_generated_files(project_root);
 
     // Inject matched local memories into accumulated local context for local Ollama models (§1.2 Slice 2.1)
-    let all_memories = load_all_memories().unwrap_or_default();
+    let all_memories = load_context_memories().unwrap_or_default();
     let (matched_memories, _) = match_memories(&all_memories, &plan.goal, project_root);
     let local_mem_context = build_local_memory_context(&matched_memories);
     if !local_mem_context.is_empty() {
@@ -4914,7 +4914,7 @@ pub async fn run_verify_stage_with_provider(
     action_cards: &[ActionCard],
     provider: &StageProvider,
 ) -> Result<VerificationResult, String> {
-    let all_memories = load_all_memories().unwrap_or_default();
+    let all_memories = load_context_memories().unwrap_or_default();
     let memory_catalog = build_cloud_memory_catalog(&all_memories);
     let verify_user_msg = build_verify_user_message(prompt, plan, step_logs, action_cards, &memory_catalog);
 

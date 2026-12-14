@@ -5666,6 +5666,85 @@ cloud_model = "lumo"
         }
     }
 
+    /// Declining a request must skip the later pending steps and cards, and
+    /// leave earlier finished work alone.
+    #[test]
+    fn test_declined_request_skips_later_pending_steps_and_cards() {
+        use crate::history::{ActionCard, StepExecutionLog};
+
+        let mut record = TaskRecord::default();
+        record.task_id = "task-decline".to_string();
+
+        let mut request = ActionCard::default();
+        request.card_id = "request-1".to_string();
+        request.step_id = 1;
+        request.status = "pending_approval".to_string();
+        request.action_class = ActionClass::Request;
+        request.title = "Choose a database".to_string();
+        request.target_path = ".".to_string();
+
+        let mut later = ActionCard::default();
+        later.card_id = "write-1".to_string();
+        later.step_id = 2;
+        later.status = "pending_approval".to_string();
+        later.action_class = ActionClass::Overwrite;
+        later.target_path = "src/db.rs".to_string();
+
+        let mut earlier = ActionCard::default();
+        earlier.card_id = "write-0".to_string();
+        earlier.step_id = 1;
+        earlier.status = "approved".to_string();
+        earlier.action_class = ActionClass::Create;
+        earlier.target_path = "src/lib.rs".to_string();
+
+        record.action_cards = vec![request, later, earlier];
+        record.step_logs = vec![
+            StepExecutionLog {
+                step_id: 1,
+                status: "pending_approval".to_string(),
+                ..Default::default()
+            },
+            StepExecutionLog {
+                step_id: 2,
+                status: "pending_approval".to_string(),
+                ..Default::default()
+            },
+            StepExecutionLog {
+                step_id: 3,
+                status: "approved".to_string(),
+                ..Default::default()
+            },
+        ];
+
+        let (updated, entry) = build_card_rejection(false, record, "request-1", "Not now")
+            .expect("decline must succeed");
+
+        assert_eq!(entry.decision, "request_declined");
+        assert_eq!(entry.reason, "Not now");
+        assert_eq!(updated.action_cards[0].status, "declined");
+        assert_eq!(updated.action_cards[0].decision_reason, "Not now");
+
+        assert_eq!(updated.action_cards[1].status, "skipped");
+        assert!(
+            updated.action_cards[1]
+                .decision_reason
+                .contains("Choose a database"),
+            "later card must say which request was declined, got: {}",
+            updated.action_cards[1].decision_reason
+        );
+        assert_eq!(updated.action_cards[2].status, "approved");
+
+        assert_eq!(updated.step_logs[0].status, "declined");
+        assert_eq!(updated.step_logs[1].status, "skipped");
+        assert!(
+            updated.step_logs[1].summary.contains("Choose a database"),
+            "later step must say which request was declined, got: {}",
+            updated.step_logs[1].summary
+        );
+        assert_eq!(updated.step_logs[2].status, "approved");
+        assert_eq!(updated.queued_count, 0);
+    }
+
     #[tokio::test]
     async fn test_plan_avoids_pipeline_generated_sources() {
         use crate::enforcer::{append_journal_to_path, get_pipeline_generated_files_from_journal};

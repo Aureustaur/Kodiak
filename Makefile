@@ -16,7 +16,8 @@ pkg: pkg-bundle
 pkg-bundle:
 	BUILDDIR=/tmp/kodiak-makepkg makepkg -sf --noconfirm
 	mkdir -p $(ARCH_BUNDLE_DIR)
-	cp -f kodiak-*.pkg.tar.* $(ARCH_BUNDLE_DIR)/
+	rm -f $(ARCH_BUNDLE_DIR)/kodiak-*.pkg.tar.*
+	cp -f kodiak*-$(VERSION)-1-*.pkg.tar.* $(ARCH_BUNDLE_DIR)/
 
 ## Build Debian/Ubuntu packages (.deb) for Kodiak and kodiak-benchbear
 deb:

@@ -2427,6 +2427,267 @@ pub async fn call_ollama_generate(
     Ok((model, reply))
 }
 
+/// Number of lines in a "catch me up" recap.
+pub const CATCH_UP_LINES: usize = 5;
+
+/// Cuts text to `max` characters and marks the cut with three dots.
+fn clip_text(text: &str, max: usize) -> String {
+    let trimmed = text.trim();
+    if trimmed.chars().count() <= max {
+        return trimmed.to_string();
+    }
+    let keep = max.saturating_sub(3);
+    format!("{}...", trimmed.chars().take(keep).collect::<String>())
+}
+
+/// One short fact sheet for a single task, used by the recap prompt.
+pub fn build_task_brief(record: &TaskRecord) -> String {
+    let goal_title = record.plan.as_ref().map(|p| p.goal.as_str()).unwrap_or("");
+    let title = [record.title.trim(), goal_title.trim(), record.prompt.trim()]
+        .into_iter()
+        .find(|t| !t.is_empty())
+        .unwrap_or("Untitled task");
+
+    let mut out = format!(
+        "Task: {}\nProject: {}\nRequest: {}\n",
+        clip_text(title, 200),
+        record.project_dir,
+        clip_text(&record.prompt, 400)
+    );
+
+    if let Some(plan) = &record.plan {
+        out.push_str(&format!(
+            "Plan: {} ({} steps, risk {})\n",
+            clip_text(&plan.goal, 240),
+            plan.steps.len(),
+            plan.estimated_risk
+        ));
+        for step in plan.steps.iter().take(6) {
+            out.push_str(&format!("Step: {}\n", clip_text(&step.title, 120)));
+        }
+    }
+
+    let mut files: Vec<String> = record
+        .action_cards
+        .iter()
+        .filter(|c| {
+            matches!(
+                c.action_class,
+                ActionClass::Create | ActionClass::Overwrite | ActionClass::Mkdir
+            )
+        })
+        .map(|c| c.target_path.trim().to_string())
+        .filter(|p| !p.is_empty())
+        .collect();
+    files.sort();
+    files.dedup();
+    out.push_str(&format!(
+        "Files touched: {}\n",
+        if files.is_empty() {
+            "none".to_string()
+        } else {
+            clip_text(&files.join(", "), 400)
+        }
+    ));
+
+    let commands = record
+        .action_cards
+        .iter()
+        .filter(|c| c.action_class == ActionClass::Execute)
+        .count();
+    out.push_str(&format!("Commands run: {commands}\n"));
+    out.push_str(&format!("Rounds: {}\n", record.current_round));
+
+    if let Some(check) = &record.verification {
+        out.push_str(&format!(
+            "Check: {}: {}\n",
+            check.verdict,
+            clip_text(&check.rationale, 300)
+        ));
+    }
+    if let Some(err) = record.stage_error.as_deref().filter(|e| !e.trim().is_empty()) {
+        out.push_str(&format!("Problem: {}\n", clip_text(err, 240)));
+    }
+    if !record.followup_notes.is_empty() {
+        out.push_str(&format!(
+            "Follow-ups: {}\n",
+            clip_text(&record.followup_notes.join(" | "), 300)
+        ));
+    }
+    out
+}
+
+/// One short fact sheet for the newest tasks, for a returned session.
+pub fn build_session_brief(records: &[TaskRecord]) -> String {
+    if records.is_empty() {
+        return "No tasks in history.".to_string();
+    }
+    let mut sorted: Vec<&TaskRecord> = records.iter().collect();
+    sorted.sort_by(|a, b| b.timestamp.cmp(&a.timestamp));
+    let total = sorted.len();
+    let shown = total.min(5);
+    let mut out = format!("Tasks in history: {total}. Newest {shown}:\n");
+    for record in sorted.into_iter().take(5) {
+        let goal_title = record.plan.as_ref().map(|p| p.goal.as_str()).unwrap_or("");
+        let title = [record.title.trim(), goal_title.trim(), record.prompt.trim()]
+            .into_iter()
+            .find(|t| !t.is_empty())
+            .unwrap_or("Untitled task");
+        let project = Path::new(&record.project_dir)
+            .file_name()
+            .map(|n| n.to_string_lossy().to_string())
+            .unwrap_or_else(|| record.project_dir.clone());
+        let result = if record.deferred {
+            "waiting for the user".to_string()
+        } else if record.failed_stage.is_some() || record.stage_error.is_some() {
+            "failed".to_string()
+        } else if let Some(check) = &record.verification {
+            check.verdict.clone()
+        } else {
+            "no check yet".to_string()
+        };
+        let files = record
+            .action_cards
+            .iter()
+            .filter(|c| {
+                matches!(
+                    c.action_class,
+                    ActionClass::Create | ActionClass::Overwrite | ActionClass::Mkdir
+                )
+            })
+            .count();
+        out.push_str(&format!(
+            "- {}: {} in {} - {} ({} file(s))\n",
+            record.timestamp.get(..10).unwrap_or(&record.timestamp),
+            clip_text(title, 120),
+            project,
+            result,
+            files
+        ));
+    }
+    out
+}
+
+/// Instruction for the local model: exactly five plain lines, facts only.
+pub fn build_catch_up_prompt(brief: &str) -> String {
+    format!(
+        "You write a short recap of Kodiak work for the user. Kodiak is a local coding assistant.\n\n\
+Write exactly FIVE short lines. One sentence on each line.\n\
+Use plain text only: no bullets, no numbers, no headings, no emojis.\n\
+Use only the facts below. Do not invent files, commands, or results.\n\
+If a fact is missing, say that it is missing.\n\n\
+Facts:\n{brief}"
+    )
+}
+
+/// Keeps at most five clean lines from the model reply.
+pub fn five_line_summary(raw: &str) -> Vec<String> {
+    let mut lines: Vec<String> = Vec::new();
+    for raw_line in raw.lines() {
+        let mut text = raw_line.trim();
+        if text.is_empty() {
+            continue;
+        }
+        text = text.trim_start_matches('#').trim_start();
+        if let Some(rest) = text
+            .strip_prefix("- ")
+            .or_else(|| text.strip_prefix("* "))
+        {
+            text = rest.trim();
+        }
+        let digits: String = text.chars().take_while(|c| c.is_ascii_digit()).collect();
+        if !digits.is_empty() {
+            let rest = &text[digits.len()..];
+            if let Some(rest) = rest.strip_prefix(". ").or_else(|| rest.strip_prefix(") ")) {
+                text = rest.trim();
+            }
+        }
+        let plain = text.replace("**", "").replace('`', "");
+        let plain = plain.trim();
+        if plain.is_empty() {
+            continue;
+        }
+        lines.push(plain.to_string());
+        if lines.len() == CATCH_UP_LINES {
+            break;
+        }
+    }
+    lines
+}
+
+#[cfg(test)]
+mod catch_up_tests {
+    use super::*;
+
+    fn card(action_class: ActionClass, path: &str) -> ActionCard {
+        ActionCard {
+            action_class,
+            target_path: path.to_string(),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn task_brief_lists_the_facts_that_matter() {
+        let record = TaskRecord {
+            prompt: "Add undo to the README".to_string(),
+            project_dir: "/repo/kodiak".to_string(),
+            action_cards: vec![
+                card(ActionClass::Overwrite, "/repo/kodiak/README.md"),
+                card(ActionClass::Overwrite, "/repo/kodiak/README.md"),
+                card(ActionClass::Execute, "cargo test"),
+            ],
+            verification: Some(VerificationResult {
+                verdict: "pass".to_string(),
+                rationale: "The docs match the code.".to_string(),
+                response: None,
+            }),
+            ..Default::default()
+        };
+        let brief = build_task_brief(&record);
+        assert!(brief.contains("Request: Add undo to the README"));
+        assert!(brief.contains("README.md"));
+        assert_eq!(brief.matches("README.md").count(), 1, "files are listed once");
+        assert!(brief.contains("Commands run: 1"));
+        assert!(brief.contains("Check: pass"));
+    }
+
+    #[test]
+    fn session_brief_takes_the_newest_tasks() {
+        let mut records = Vec::new();
+        for i in 1..=7 {
+            records.push(TaskRecord {
+                prompt: format!("Task {i}"),
+                timestamp: format!("2026-12-{:02}T10:00:00Z", i),
+                project_dir: "/repo/kodiak".to_string(),
+                ..Default::default()
+            });
+        }
+        let brief = build_session_brief(&records);
+        assert!(brief.contains("Tasks in history: 7"));
+        assert!(brief.contains("Task 7"));
+        assert!(!brief.contains("Task 2"));
+    }
+
+    #[test]
+    fn keeps_only_five_plain_lines() {
+        let raw = "1. First **line**\n- Second line\n\nThird line\nFourth line\nFifth line\nSixth line\n";
+        let lines = five_line_summary(raw);
+        assert_eq!(lines.len(), 5);
+        assert_eq!(lines[0], "First line");
+        assert_eq!(lines[1], "Second line");
+        assert_eq!(lines[4], "Fifth line");
+    }
+
+    #[test]
+    fn prompt_asks_for_five_plain_lines() {
+        let prompt = build_catch_up_prompt("Task: Demo");
+        assert!(prompt.contains("exactly FIVE short lines"));
+        assert!(prompt.contains("no emojis"));
+        assert!(prompt.contains("Task: Demo"));
+    }
+}
+
 /// Calls local Ollama (`POST /api/generate`) with `"stream": true` for `draft_code` (§2.3 Slice 2).
 /// Streams token chunks into `PipelineEvent::DraftStreamChunk` in real time.
 /// If streaming fails before any bytes arrive (e.g., non-streaming proxy), falls back gracefully to `call_ollama_generate`.

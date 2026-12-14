@@ -442,6 +442,15 @@ pub fn runs_dir_path() -> Result<PathBuf, String> {
     Ok(dir)
 }
 
+/// The five-line session recap that BenchBear reads. Both apps use the default
+/// BenchBear data folder inside the Kodiak data folder.
+pub fn shared_recap_path() -> Result<PathBuf, String> {
+    let dir = data_dir_path()?.join("benchbear-data");
+    fs::create_dir_all(&dir)
+        .map_err(|e| format!("Failed to create BenchBear data directory: {e}"))?;
+    Ok(dir.join("session-recap.json"))
+}
+
 pub fn task_run_dir_path(task_id: &str) -> Result<PathBuf, String> {
     let dir = runs_dir_path()?.join(task_id);
     fs::create_dir_all(&dir).map_err(|e| format!("Failed to create task run directory: {e}"))?;

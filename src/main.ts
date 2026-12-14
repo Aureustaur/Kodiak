@@ -523,6 +523,12 @@ interface FileApprovalGroup {
   safe_card_ids: string[];
 }
 
+/// Five-line recap from the local model.
+interface CatchUpResult {
+  model: string;
+  lines: string[];
+}
+
 /// Result of approving the safe pending write cards of one file.
 interface FileApprovalResult {
   approved_count: number;
@@ -785,6 +791,8 @@ interface AppState {
   lastBatchApprovalResult: BatchApprovalResult | null;
   batchApproving: boolean;
   /// Project-wide approval panel.
+  catchUp: { taskId: string | null; lines: string[]; model: string } | null;
+  catchUpBusy: boolean;
   projectApprovalsOpen: boolean;
   projectApprovalsBusy: boolean;
   projectApprovalsNote: { text: string; tone: "info" | "error" } | null;
@@ -869,6 +877,8 @@ const state: AppState = {
   inboxRunTestHook: true,
   lastBatchApprovalResult: null,
   batchApproving: false,
+  catchUp: null,
+  catchUpBusy: false,
   projectApprovalsOpen: false,
   projectApprovalsBusy: false,
   projectApprovalsNote: null,
@@ -2722,6 +2732,51 @@ function renderComposer(task: TaskRecord | null): string {
   `;
 }
 
+/// Asks the local model for a five-line recap of one task, or of the newest
+/// tasks when `taskId` is null.
+async function startCatchUp(taskId: string | null): Promise<void> {
+  if (state.catchUpBusy) return;
+  state.catchUpBusy = true;
+  state.catchUp = null;
+  state.uiBannerError = null;
+  renderApp();
+  try {
+    const res = await invoke<CatchUpResult>("catch_me_up", { taskId });
+    state.catchUp = { taskId, lines: res.lines.slice(0, 5), model: res.model };
+  } catch (err) {
+    // The bridge adds "Error: " to some messages. Keep the note short.
+    const message = String(err).replace(/^Error:\s*/i, "");
+    state.uiBannerError = `Could not make a recap. ${message}`;
+  } finally {
+    state.catchUpBusy = false;
+    renderApp();
+  }
+}
+
+/// Five plain lines from the local model: a recap of one task or the session.
+function renderCatchUpCard(): string {
+  const recap = state.catchUp;
+  if (!recap) return "";
+  const task = state.currentTask;
+  if (recap.taskId && task?.task_id !== recap.taskId) return "";
+  if (recap.taskId === null && task) return "";
+  return `
+    <section class="catch-up-card" aria-label="Catch me up">
+      <div class="row-between">
+        <div class="row-inline" style="gap:0.45rem; align-items:baseline;">
+          <strong>Catch me up</strong>
+          <span class="muted" style="font-size:0.75rem;">${escapeHtml(
+            recap.taskId ? "This task" : "This session"
+          )} · ${escapeHtml(recap.model)} (local)</span>
+        </div>
+        <button type="button" class="btn btn--sm" id="catch-up-close-btn">Close</button>
+      </div>
+      <ol class="catch-up-card__lines">
+        ${recap.lines.map((line) => `<li>${escapeHtml(line)}</li>`).join("")}
+      </ol>
+    </section>`;
+}
+
 function renderWorkbenchTab(): string {
   const cfg = state.config!;
   const h = state.health;
@@ -2885,12 +2940,18 @@ function renderWorkbenchTab(): string {
                      <button type="button" class="suggestion-chip" data-suggest="Review this project and suggest the highest-value improvement.">Review this project</button>
                      <button type="button" class="suggestion-chip" data-suggest="Find and fix the most important bug in this project.">Fix a bug</button>
                      <button type="button" class="suggestion-chip" data-suggest="Explain how this project is structured and where the main entry points are.">Explain the code</button>
+                     ${
+                       state.history.length > 0
+                         ? `<button type="button" class="suggestion-chip" id="catch-up-session-btn" ${state.catchUpBusy ? "disabled" : ""}>${state.catchUpBusy ? "Reading..." : "Catch me up"}</button>`
+                         : ""
+                     }
                    </div>`
                 : ""
             }
           </section>`
     }
     ${task && state.readOnlyHistorical ? renderTaskJournalRefs(task) : ""}
+    ${renderCatchUpCard()}
     ${renderComposer(task)}
   `;
 }
@@ -4206,6 +4267,11 @@ function renderTaskResults(task: TaskRecord): string {
               </button>`
             : ""
         }
+        <button type="button" class="btn btn--sm" data-catch-up-task="${escapeHtml(
+          task.task_id
+        )}" ${taskIsRunning() || state.catchUpBusy ? "disabled" : ""} title="Summarize this task in five lines with the local model">
+          ${state.catchUpBusy ? "Reading..." : "Catch me up"}
+        </button>
         <button type="button" class="btn btn--sm btn-view-run-log" data-task-id="${escapeHtml(task.task_id)}" title="View diagnostic run log">
           View Run Log
         </button>
@@ -10065,6 +10131,19 @@ function bindEvents(): void {
   });
 
   // Project-wide approval panel
+  document.querySelectorAll<HTMLElement>("[data-catch-up-task]").forEach((el) => {
+    el.addEventListener("click", () => {
+      void startCatchUp(el.getAttribute("data-catch-up-task"));
+    });
+  });
+  document.getElementById("catch-up-session-btn")?.addEventListener("click", () => {
+    void startCatchUp(null);
+  });
+  document.getElementById("catch-up-close-btn")?.addEventListener("click", () => {
+    state.catchUp = null;
+    renderApp();
+  });
+
   document.getElementById("project-approvals-btn")?.addEventListener("click", () => {
     void openProjectApprovals();
   });

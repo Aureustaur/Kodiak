@@ -3498,6 +3498,91 @@ async fn plan_next_mission_step(app: AppHandle, mission_id: String) {
 /// earlier one finishes, so the mission follows the list as it changes and stops
 /// when the list is empty. Every step runs through the normal pipeline with the
 /// normal approval rules.
+/// The five-line session recap, in the shape BenchBear reads.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct SharedRecap {
+    pub updated_at: String,
+    pub model: String,
+    pub lines: Vec<String>,
+}
+
+/// Write the session recap where BenchBear can read it. The file is small and
+/// local, so both apps can show the same five lines with no server call.
+pub fn write_shared_recap(
+    path: &Path,
+    model: &str,
+    lines: &[String],
+    updated_at: &str,
+) -> Result<(), String> {
+    let recap = SharedRecap {
+        updated_at: updated_at.to_string(),
+        model: model.to_string(),
+        lines: lines.iter().take(5).cloned().collect(),
+    };
+    let body = serde_json::to_string_pretty(&recap).map_err(|e| e.to_string())?;
+    fs::write(path, body)
+        .map_err(|e| format!("Failed to write the shared recap '{}': {e}", path.display()))
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct CatchUpResult {
+    /// Local model that wrote the recap.
+    pub model: String,
+    /// At most five plain lines.
+    pub lines: Vec<String>,
+}
+
+/// Summarizes one task, or the newest tasks when `task_id` is empty, in five
+/// lines with the local fast Ollama model. No file content leaves the machine.
+#[tauri::command]
+async fn catch_me_up(
+    state: State<'_, AppState>,
+    task_id: Option<String>,
+) -> Result<CatchUpResult, String> {
+    let cfg = {
+        let guard = state.config.lock().map_err(|e| e.to_string())?;
+        guard.clone()
+    };
+    let history = history::load_history()?;
+    let brief = match task_id.as_deref().filter(|id| !id.is_empty()) {
+        Some(id) => {
+            let record = history
+                .iter()
+                .find(|record| record.task_id == id)
+                .ok_or_else(|| "Task not found in history.".to_string())?;
+            pipeline::build_task_brief(record)
+        }
+        None => {
+            if history.is_empty() {
+                return Err("There are no tasks to summarize yet.".to_string());
+            }
+            pipeline::build_session_brief(&history)
+        }
+    };
+
+    let prompt = pipeline::build_catch_up_prompt(&brief);
+    // Do not wait on a busy local model: the button would look stuck. Stop at
+    // once and tell the user to try again after the running task ends.
+    let _vram_guard = state.queue.vram_lock.try_lock().map_err(|_| {
+        "The local model is busy with a task. Try again when the task ends.".to_string()
+    })?;
+    // The fast model writes the recap: the heavy model is slow and would block
+    // other local work for a text-only summary.
+    let (model, reply) = pipeline::call_ollama_generate(&cfg, &cfg.fast_model, &prompt, 0.2).await?;
+    let lines = pipeline::five_line_summary(&reply);
+    if lines.is_empty() {
+        return Err("The local model returned no recap. Try again.".to_string());
+    }
+    // A session recap is shared with BenchBear. A single-task recap is not,
+    // because it is about one task, not the session.
+    if task_id.as_deref().filter(|id| !id.is_empty()).is_none() {
+        if let Ok(path) = crate::config::shared_recap_path() {
+            let _ = write_shared_recap(&path, &model, &lines, &Utc::now().to_rfc3339());
+        }
+    }
+    Ok(CatchUpResult { model, lines })
+}
+
 /// Offers one open item from the project planning documents as the next step.
 /// The scan is local and reads only files inside the project directory.
 #[tauri::command]
@@ -4660,6 +4745,7 @@ pub fn run() {
             get_queue_items,
             start_mission,
             suggest_next_step,
+            catch_me_up,
             cancel_mission,
             list_missions,
             cancel_queue_item,

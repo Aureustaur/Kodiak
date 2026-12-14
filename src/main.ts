@@ -514,6 +514,29 @@ interface ActionCard {
   suggested_default?: string | null;
 }
 
+/// One file with pending approval cards. Rust decides the safe card ids, so
+/// the button count and the approval command always agree.
+interface FileApprovalGroup {
+  task_id: string;
+  target_path: string;
+  pending_count: number;
+  safe_card_ids: string[];
+}
+
+/// Result of approving the safe pending write cards of one file.
+interface FileApprovalResult {
+  approved_count: number;
+  failed_count: number;
+  skipped_count: number;
+}
+
+/// Result of approving the safe pending write cards of a whole task.
+interface TaskApprovalResult {
+  approved_count: number;
+  failed_count: number;
+  skipped_count: number;
+}
+
 interface BatchCardTarget {
   task_id: string;
   card_id: string;
@@ -761,6 +784,14 @@ interface AppState {
   inboxRunTestHook: boolean;
   lastBatchApprovalResult: BatchApprovalResult | null;
   batchApproving: boolean;
+  /// Project-wide approval panel.
+  projectApprovalsOpen: boolean;
+  projectApprovalsBusy: boolean;
+  projectApprovalsNote: { text: string; tone: "info" | "error" } | null;
+  /// Card that waits for a short reject reason in the project panel.
+  projectApprovalsReject: { cardKey: string; taskId: string; cardId: string } | null;
+  /// Per-file approval groups for every task in the active project.
+  projectApprovalGroups: FileApprovalGroup[];
   inboxRejectOpen: boolean;
   inboxFilter: "all" | "conflicts" | "safe";
   dashboardData: MultiProjectDashboardResponse | null;
@@ -838,6 +869,11 @@ const state: AppState = {
   inboxRunTestHook: true,
   lastBatchApprovalResult: null,
   batchApproving: false,
+  projectApprovalsOpen: false,
+  projectApprovalsBusy: false,
+  projectApprovalsNote: null,
+  projectApprovalsReject: null,
+  projectApprovalGroups: [],
   inboxRejectOpen: false,
   inboxFilter: "all",
   health: null,
@@ -2207,6 +2243,11 @@ function renderHeader(): string {
       </nav>
 
       <div class="row-inline">
+        ${
+          activeProjectPendingCount() > 0
+            ? `<button type="button" id="project-approvals-btn" class="btn btn--sm" title="Review every pending card in this project">Approvals ${activeProjectPendingCount()}</button>`
+            : ""
+        }
         <button
           type="button"
           id="queue-drawer-toggle-btn"
@@ -3244,6 +3285,11 @@ function renderDeleteTaskModal(): string {
       <strong>Delete this task from history?</strong>
       <span class="muted">Only the history record is removed (and logged to the journal). Project files are never touched.</span>
       <div class="row-inline">
+        ${
+          activeProjectPendingCount() > 0
+            ? `<button type="button" id="project-approvals-btn" class="btn btn--sm" title="Review every pending card in this project">Approvals ${activeProjectPendingCount()}</button>`
+            : ""
+        }
         <button type="button" class="btn btn--sm" id="delete-cancel-btn">Cancel</button>
         <button type="button" class="btn btn--sm btn--primary" id="delete-confirm-btn">Delete</button>
       </div>
@@ -3257,6 +3303,11 @@ function renderDeleteMemoryModal(): string {
       <strong>Delete memory @${escapeHtml(state.pendingDeleteMemoryId)}?</strong>
       <span class="muted">The markdown file in ~/.local/share/kodiak/memory/ will be removed. Project files and task history are never touched.</span>
       <div class="row-inline">
+        ${
+          activeProjectPendingCount() > 0
+            ? `<button type="button" id="project-approvals-btn" class="btn btn--sm" title="Review every pending card in this project">Approvals ${activeProjectPendingCount()}</button>`
+            : ""
+        }
         <button type="button" class="btn btn--sm" id="delete-mem-cancel-btn">Cancel</button>
         <button type="button" class="btn btn--sm btn--primary" id="delete-mem-confirm-btn">Delete</button>
       </div>
@@ -6134,6 +6185,11 @@ function renderCloudToast(): string {
     <div class="cloud-toast">
       <span><strong>Cloud is back</strong> — ${state.cloudToast.count} deferred task(s) ready.</span>
       <div class="row-inline">
+        ${
+          activeProjectPendingCount() > 0
+            ? `<button type="button" id="project-approvals-btn" class="btn btn--sm" title="Review every pending card in this project">Approvals ${activeProjectPendingCount()}</button>`
+            : ""
+        }
         <button type="button" class="btn btn--sm btn--primary" id="toast-review-btn">Review</button>
         <button type="button" class="btn btn--sm" id="toast-later-btn">Later</button>
       </div>
@@ -6530,6 +6586,7 @@ function renderApp(pinToBottom = false): void {
     ${renderRunLogModal()}
     ${renderWikiSetupWizard()}
     ${renderQueueDrawer()}
+    ${renderProjectApprovalsDialog()}
   `;
 
   const restoreScrollPositions = () => {
@@ -6742,6 +6799,229 @@ function bindCascadeButtons(): void {
       }
     });
   });
+}
+
+function activeProjectPendingCount(): number {
+  const project = state.config?.active_project ?? "";
+  return (state.unifiedInbox?.items ?? []).filter(
+    (item) => !project || item.project_dir === project
+  ).length;
+}
+
+/// Reads the project-wide approval groups and the pending cards again. Both use
+/// loaded records only, so no model runs and the project folder is not touched.
+async function refreshProjectApprovals(): Promise<void> {
+  const projectDir = state.config?.active_project ?? "";
+  try {
+    const [inbox, groups] = await Promise.all([
+      invoke<UnifiedInboxResponse>("get_unified_inbox"),
+      invoke<FileApprovalGroup[]>("project_file_approval_groups", { projectDir }),
+    ]);
+    state.unifiedInbox = inbox;
+    state.projectApprovalGroups = groups;
+  } catch (err) {
+    state.projectApprovalsNote = {
+      text: `Could not load approvals: ${String(err)}`,
+      tone: "error",
+    };
+  }
+  state.projectApprovalsBusy = false;
+  if (state.projectApprovalsOpen) renderApp();
+}
+
+async function openProjectApprovals(): Promise<void> {
+  state.projectApprovalsOpen = true;
+  state.projectApprovalsNote = null;
+  state.projectApprovalsReject = null;
+  state.projectApprovalsBusy = true;
+  renderApp();
+  await refreshProjectApprovals();
+}
+
+/// Every pending card in one project, grouped by task and then by file. Each
+/// file row offers the same safe-file button as the task view, and each card
+/// has a reject choice. The per-task cards are not changed by this panel.
+function renderProjectApprovalsDialog(): string {
+  if (!state.projectApprovalsOpen) return "";
+  const project = state.config?.active_project ?? "";
+  const items = (state.unifiedInbox?.items ?? []).filter(
+    (item) => !project || item.project_dir === project
+  );
+
+  const safeByFile = new Map<string, number>();
+  let totalSafe = 0;
+  for (const group of state.projectApprovalGroups) {
+    safeByFile.set(`${group.task_id}::${group.target_path}`, group.safe_card_ids.length);
+    totalSafe += group.safe_card_ids.length;
+  }
+
+  const byTask = new Map<string, UnifiedInboxItem[]>();
+  for (const item of items) {
+    const list = byTask.get(item.task_id) ?? [];
+    list.push(item);
+    byTask.set(item.task_id, list);
+  }
+  const orderedIds = state.history
+    .filter((task) => byTask.has(task.task_id))
+    .sort((a, b) => b.timestamp.localeCompare(a.timestamp))
+    .map((task) => task.task_id);
+  for (const id of byTask.keys()) {
+    if (!orderedIds.includes(id)) orderedIds.push(id);
+  }
+
+  const cardRow = (item: UnifiedInboxItem) => {
+    const cardKey = `${item.task_id}::${item.card.card_id}`;
+    const rejecting = state.projectApprovalsReject?.cardKey === cardKey;
+    // Reject asks for a short reason, and the backend writes it into the
+    // journal entry, so the audit trail says why the card was rejected.
+    const rejectHtml = rejecting
+      ? `<div class="pa-reject-form">
+          <div class="inbox-reject-presets" role="group" aria-label="Reason presets">
+            <button type="button" class="btn btn--sm pa-reject-preset" data-reason="Needs a test first">Needs a test first</button>
+            <button type="button" class="btn btn--sm pa-reject-preset" data-reason="Wrong file">Wrong file</button>
+            <button type="button" class="btn btn--sm pa-reject-preset" data-reason="Too risky">Too risky</button>
+          </div>
+          <input class="pa-reject-input" type="text" maxlength="160" placeholder="Short reason" aria-label="Reason for rejection" />
+          <button type="button" class="btn btn--sm btn--bad pa-reject-confirm-btn" data-task-id="${escapeHtml(
+            item.task_id
+          )}" data-card-id="${escapeHtml(item.card.card_id)}" ${
+          state.projectApprovalsBusy ? "disabled" : ""
+        }>Reject with reason</button>
+          <button type="button" class="btn btn--sm pa-reject-cancel-btn">Cancel</button>
+        </div>`
+      : `<button type="button" class="btn btn--sm pa-reject-btn" data-task-id="${escapeHtml(
+          item.task_id
+        )}" data-card-id="${escapeHtml(item.card.card_id)}" ${
+          state.projectApprovalsBusy ? "disabled" : ""
+        }>Reject</button>`;
+
+    return `<div class="pa-card">
+      <span class="badge badge--neutral">${escapeHtml(item.card.action_class)}</span>
+      <span class="pa-card__title">${escapeHtml(item.card.title)}</span>
+      ${
+        item.has_conflict
+          ? `<span class="badge badge--bad" title="${escapeHtml(
+              item.conflict_description || "Another task changes the same lines"
+            )}">conflict</span>`
+          : ""
+      }
+      ${
+        item.card.warning_chip
+          ? `<span class="chip-warning">${escapeHtml(item.card.warning_chip)}</span>`
+          : ""
+      }
+      ${rejectHtml}
+    </div>`;
+  };
+
+  const taskHtml = orderedIds
+    .map((taskId) => {
+      const task = state.history.find((t) => t.task_id === taskId);
+      const list = byTask.get(taskId) ?? [];
+      const writes = new Map<string, UnifiedInboxItem[]>();
+      const others: UnifiedInboxItem[] = [];
+      for (const item of list) {
+        const path = (item.card.target_path ?? "").trim();
+        const isWrite =
+          (item.card.action_class === "create" ||
+            item.card.action_class === "overwrite" ||
+            item.card.action_class === "mkdir") &&
+          path.length > 0 &&
+          path !== ".";
+        if (isWrite) {
+          writes.set(path, [...(writes.get(path) ?? []), item]);
+        } else {
+          others.push(item);
+        }
+      }
+
+      const fileHtml = [...writes.entries()]
+        .map(([path, fileItems]) => {
+          const safeCount = safeByFile.get(`${taskId}::${path}`) ?? 0;
+          return `<section class="pa-file">
+              <div class="pa-file__head">
+                <span class="mono">${escapeHtml(path)}</span>
+                <span class="badge badge--neutral">${fileItems.length} awaiting</span>
+                <button type="button" class="btn btn--sm btn--ok pa-approve-file-btn" data-task-id="${escapeHtml(
+                  taskId
+                )}" data-file-path="${escapeHtml(path)}" ${
+            safeCount === 0 || state.projectApprovalsBusy ? "disabled" : ""
+          }>Approve all safe changes in this file (${safeCount})</button>
+              </div>
+              ${fileItems.map(cardRow).join("")}
+            </section>`;
+        })
+        .join("");
+
+      const otherHtml =
+        others.length > 0
+          ? `<section class="pa-file">
+              <div class="pa-file__head">
+                <span class="mono">Commands and requests</span>
+                <span class="badge badge--neutral">${others.length} awaiting</span>
+              </div>
+              ${others.map(cardRow).join("")}
+            </section>`
+          : "";
+
+      return `<section class="pa-task">
+          <div class="pa-task__head">
+            <strong>${escapeHtml(task?.title || task?.prompt.slice(0, 70) || "Task")}</strong>
+            <span class="muted" style="font-size:0.76rem;">${escapeHtml(
+              (task?.timestamp || "").slice(0, 16).replace("T", " ")
+            )}</span>
+            <span class="badge badge--warn">${list.length} pending</span>
+          </div>
+          ${fileHtml}${otherHtml}
+        </section>`;
+    })
+    .join("");
+
+  const note = state.projectApprovalsNote
+    ? `<p class="task-action-note ${state.projectApprovalsNote.tone === "error" ? "is-error" : ""}" role="status">${escapeHtml(
+        state.projectApprovalsNote.text
+      )}</p>`
+    : "";
+
+  const projectName = project ? project.split("/").filter(Boolean).pop() || project : "All projects";
+
+  return `
+    <div class="modal-backdrop" id="project-approvals-backdrop">
+      <div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="project-approvals-title" style="max-inline-size: 980px; width: 100%; max-block-size: 85vh; overflow-y: auto;">
+        <div class="row-between" style="border-block-end: 1px solid var(--wiki-border); padding-block-end: 0.5rem; margin-block-end: 0.6rem;">
+          <div>
+            <h2 id="project-approvals-title" class="panel-title">Project approvals</h2>
+            <p class="muted" style="font-size:0.8rem; margin:0.2rem 0 0;">${escapeHtml(
+              projectName
+            )} · ${items.length} pending card(s)</p>
+          </div>
+          <div class="row-inline">
+            <button type="button" class="btn btn--sm" id="project-approvals-refresh-btn" ${
+              state.projectApprovalsBusy ? "disabled" : ""
+            }>Refresh</button>
+            <button type="button" class="btn btn--sm" id="project-approvals-close-btn">Close</button>
+          </div>
+        </div>
+        ${note}
+        ${
+          items.length === 0
+            ? ""
+            : `<div class="pa-toolbar">
+                <span class="muted">${totalSafe} safe change(s) can be applied in this project.</span>
+                <button type="button" class="btn btn--sm btn--ok" id="project-approvals-approve-all-btn" ${
+                  totalSafe === 0 || state.projectApprovalsBusy ? "disabled" : ""
+                }>Approve all safe changes in the project (${totalSafe})</button>
+              </div>`
+        }
+        ${
+          state.projectApprovalsBusy && items.length === 0
+            ? `<p class="muted" style="font-size:0.86rem;">Reading the pending cards...</p>`
+            : items.length === 0
+            ? `<p class="muted" style="font-size:0.86rem;">No pending cards in this project.</p>`
+            : taskHtml
+        }
+      </div>
+    </div>`;
 }
 
 function bindEvents(): void {
@@ -9784,6 +10064,148 @@ function bindEvents(): void {
     });
   });
 
+  // Project-wide approval panel
+  document.getElementById("project-approvals-btn")?.addEventListener("click", () => {
+    void openProjectApprovals();
+  });
+  document.getElementById("project-approvals-close-btn")?.addEventListener("click", () => {
+    state.projectApprovalsOpen = false;
+    renderApp();
+  });
+  document.getElementById("project-approvals-refresh-btn")?.addEventListener("click", () => {
+    state.projectApprovalsBusy = true;
+    renderApp();
+    void refreshProjectApprovals();
+  });
+  document.getElementById("project-approvals-backdrop")?.addEventListener("click", (e) => {
+    if (e.target === e.currentTarget) {
+      state.projectApprovalsOpen = false;
+      renderApp();
+    }
+  });
+  document.getElementById("project-approvals-approve-all-btn")?.addEventListener("click", async () => {
+    if (state.projectApprovalsBusy) return;
+    state.projectApprovalsBusy = true;
+    renderApp();
+    try {
+      const res = await invoke<TaskApprovalResult>("approve_project_safe_cards", {
+        projectDir: state.config?.active_project ?? "",
+      });
+      const parts = [`${res.approved_count} safe change(s) approved across the project`];
+      if (res.skipped_count > 0) parts.push(`${res.skipped_count} left for review`);
+      if (res.failed_count > 0) parts.push(`${res.failed_count} failed`);
+      state.projectApprovalsNote = { text: `${parts.join(", ")}.`, tone: "info" };
+      await refreshAllState();
+      await refreshProjectApprovals();
+    } catch (err) {
+      state.projectApprovalsBusy = false;
+      state.projectApprovalsNote = { text: `Approve failed: ${String(err)}`, tone: "error" };
+      renderApp();
+    }
+  });
+  document.querySelectorAll<HTMLElement>(".pa-approve-file-btn").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const taskId = btn.getAttribute("data-task-id");
+      const targetPath = btn.getAttribute("data-file-path");
+      if (!taskId || !targetPath || state.projectApprovalsBusy) return;
+      state.projectApprovalsBusy = true;
+      renderApp();
+      try {
+        const res = await invoke<FileApprovalResult>("approve_file_cards", { taskId, targetPath });
+        const parts = [`${res.approved_count} safe change(s) approved in ${targetPath}`];
+        if (res.skipped_count > 0) parts.push(`${res.skipped_count} left for review`);
+        if (res.failed_count > 0) parts.push(`${res.failed_count} failed`);
+        state.projectApprovalsNote = { text: `${parts.join(", ")}.`, tone: "info" };
+        await refreshAllState();
+        await refreshProjectApprovals();
+      } catch (err) {
+        state.projectApprovalsBusy = false;
+        state.projectApprovalsNote = { text: `Approve failed: ${String(err)}`, tone: "error" };
+        renderApp();
+      }
+    });
+  });
+  const rejectCard = async (btn: HTMLElement) => {
+    const taskId = btn.getAttribute("data-task-id");
+    const cardId = btn.getAttribute("data-card-id");
+    if (!taskId || !cardId || state.projectApprovalsBusy) return;
+    const input = btn.parentElement?.querySelector<HTMLInputElement>(".pa-reject-input");
+    const reason = (input?.value ?? "").trim().slice(0, 160);
+    state.projectApprovalsBusy = true;
+    state.projectApprovalsReject = null;
+    renderApp();
+    try {
+      const rejected = await invoke<number>("batch_reject_cards", {
+        targets: [{ task_id: taskId, card_id: cardId }],
+        reason,
+      });
+      state.projectApprovalsNote = {
+        text:
+          rejected > 0
+            ? `Rejected 1 card. ${reason ? `Reason: ${reason}.` : "No reason given."}`
+            : "The card was not rejected.",
+        tone: "info",
+      };
+      await refreshAllState();
+      await refreshProjectApprovals();
+    } catch (err) {
+      state.projectApprovalsBusy = false;
+      state.projectApprovalsNote = { text: `Reject failed: ${String(err)}`, tone: "error" };
+      renderApp();
+    }
+  };
+
+  document.querySelectorAll<HTMLElement>(".pa-reject-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const taskId = btn.getAttribute("data-task-id");
+      const cardId = btn.getAttribute("data-card-id");
+      if (!taskId || !cardId) return;
+      state.projectApprovalsReject = {
+        cardKey: `${taskId}::${cardId}`,
+        taskId,
+        cardId,
+      };
+      renderApp();
+      requestAnimationFrame(() => {
+        document
+          .querySelector<HTMLInputElement>("#project-approvals-backdrop .pa-reject-input")
+          ?.focus();
+      });
+    });
+  });
+  document.querySelectorAll<HTMLElement>(".pa-reject-confirm-btn").forEach((btn) => {
+    btn.addEventListener("click", () => void rejectCard(btn));
+  });
+  document.querySelectorAll<HTMLElement>(".pa-reject-cancel-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.projectApprovalsReject = null;
+      renderApp();
+    });
+  });
+  // The same presets as the Queue form. A click fills the field, and the user
+  // still confirms the reject.
+  document.querySelectorAll<HTMLElement>(".pa-reject-preset").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const input = document.querySelector<HTMLInputElement>(".pa-reject-input");
+      if (!input) return;
+      input.value = btn.getAttribute("data-reason") ?? "";
+      input.focus();
+    });
+  });
+  document.querySelectorAll<HTMLInputElement>(".pa-reject-input").forEach((input) => {
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        const confirmBtn = input.parentElement?.querySelector<HTMLElement>(".pa-reject-confirm-btn");
+        if (confirmBtn) void rejectCard(confirmBtn);
+      } else if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        state.projectApprovalsReject = null;
+        renderApp();
+      }
+    });
+  });
 }
 
 async function checkCloudStatusToast(force = false): Promise<void> {

@@ -3675,6 +3675,246 @@ async fn batch_approve_cards(
     })
 }
 
+/// Lists the files that hold pending write cards for one task, with the card
+/// ids that the file button can approve. The Rust rule is the only source for
+/// that list.
+#[tauri::command]
+fn file_approval_groups(
+    state: State<'_, AppState>,
+    task_id: String,
+) -> Result<Vec<inbox::FileApprovalGroup>, String> {
+    let threshold = state
+        .config
+        .lock()
+        .map_err(|e| e.to_string())?
+        .destructive_diff_threshold;
+    let record = history::load_history()?
+        .into_iter()
+        .find(|r| r.task_id == task_id)
+        .ok_or_else(|| "Task not found in history.".to_string())?;
+    Ok(inbox::file_approval_groups(&record, threshold))
+}
+
+/// Applies every safe pending write card of one file, reloading after each
+/// write because the approval saves the record. The shared group rule picks
+/// each card, so the per-file and task buttons apply the same set. Returns the
+/// count of approved and failed cards.
+async fn approve_safe_file(
+    app: &AppHandle,
+    state: &State<'_, AppState>,
+    cfg: &AppConfig,
+    cruise: bool,
+    task_id: &str,
+    target_path: &str,
+) -> Result<(usize, usize), String> {
+    let mut approved_count = 0;
+    let mut failed_count = 0;
+    loop {
+        let all = history::load_history()?;
+        let record = all
+            .into_iter()
+            .find(|r| r.task_id == task_id)
+            .ok_or_else(|| "Task not found in history.".to_string())?;
+        let next_card = inbox::file_approval_groups(&record, cfg.destructive_diff_threshold)
+            .into_iter()
+            .find(|group| group.target_path == target_path)
+            .and_then(|group| group.safe_card_ids.first().cloned());
+        let Some(card_id) = next_card else {
+            break;
+        };
+        match apply_card_approval(cfg, cruise, record, &card_id).await {
+            Ok(updated) => {
+                approved_count += 1;
+                state.queue.sync_from_task_record(
+                    &updated.task_id,
+                    updated.queued_count,
+                    updated.auto_executed_count,
+                    updated.denied_count,
+                    updated.queued_count == 0,
+                );
+                emit_ticker_log(
+                    Some(app),
+                    task_id,
+                    "execute",
+                    "ok",
+                    format!("File approval: card `{card_id}` in `{target_path}` approved and executed"),
+                );
+            }
+            Err(err) => {
+                failed_count += 1;
+                emit_ticker_log(
+                    Some(app),
+                    task_id,
+                    "execute",
+                    "bad",
+                    format!("File approval failed on card `{card_id}`: {err}"),
+                );
+                break;
+            }
+        }
+    }
+    Ok((approved_count, failed_count))
+}
+
+/// Lists the pending write groups of every task in one project. Each group
+/// keeps its task id and its safe card ids, so a project-wide button applies
+/// exactly the cards that the per-file rule accepts. An empty project path
+/// returns the groups of every loaded task.
+#[tauri::command]
+fn project_file_approval_groups(
+    state: State<'_, AppState>,
+    project_dir: String,
+) -> Result<Vec<inbox::FileApprovalGroup>, String> {
+    let threshold = state
+        .config
+        .lock()
+        .map_err(|e| e.to_string())?
+        .destructive_diff_threshold;
+    let records = history::load_history()?;
+    Ok(inbox::project_file_approval_groups(
+        &records,
+        &project_dir,
+        threshold,
+    ))
+}
+
+/// Approves every safe pending write card that targets one file. A safe card
+/// is a plain create, overwrite or mkdir with no safety warning and no large
+/// deletion, so the user does not need to look at each card. Cards that need a
+/// look stay pending.
+#[tauri::command]
+async fn approve_file_cards(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    task_id: String,
+    target_path: String,
+) -> Result<inbox::FileApprovalResult, String> {
+    let cfg = state.config.lock().map_err(|e| e.to_string())?.clone();
+    let cruise = state.cruise_control.load(Ordering::SeqCst);
+    let (approved_count, failed_count) =
+        approve_safe_file(&app, &state, &cfg, cruise, &task_id, &target_path).await?;
+
+    let skipped_count = history::load_history()?
+        .into_iter()
+        .find(|r| r.task_id == task_id)
+        .map(|record| {
+            record
+                .action_cards
+                .iter()
+                .filter(|card| card.target_path == target_path && card.status == "pending_approval")
+                .count()
+        })
+        .unwrap_or(0);
+
+    queue::emit_queue_updated(Some(&app), &state.queue.get_items());
+    Ok(inbox::FileApprovalResult {
+        approved_count,
+        failed_count,
+        skipped_count,
+    })
+}
+
+/// Approves the safe pending write cards of every task in one project. It uses
+/// the same per-file rule and the same apply step, so this button cannot apply
+/// a card that a file button would leave for review. An empty project path
+/// covers every loaded task.
+#[tauri::command]
+async fn approve_project_safe_cards(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    project_dir: String,
+) -> Result<inbox::TaskApprovalResult, String> {
+    let cfg = state.config.lock().map_err(|e| e.to_string())?.clone();
+    let cruise = state.cruise_control.load(Ordering::SeqCst);
+    let records = history::load_history()?;
+    // The pure plan is tested in `inbox` tests: it holds only safe write cards
+    // of the chosen project.
+    let plan = inbox::project_safe_plans(&records, &project_dir, cfg.destructive_diff_threshold);
+    let mut approved_count = 0;
+    let mut failed_count = 0;
+    for step in plan {
+        let (approved, failed) = approve_safe_file(
+            &app,
+            &state,
+            &cfg,
+            cruise,
+            &step.task_id,
+            &step.target_path,
+        )
+        .await?;
+        approved_count += approved;
+        failed_count += failed;
+    }
+
+    let skipped_count = history::load_history()?
+        .into_iter()
+        .filter(|record| project_dir.is_empty() || record.project_dir == project_dir)
+        .map(|record| {
+            record
+                .action_cards
+                .iter()
+                .filter(|card| card.status == "pending_approval")
+                .count()
+        })
+        .sum();
+
+    queue::emit_queue_updated(Some(&app), &state.queue.get_items());
+    Ok(inbox::TaskApprovalResult {
+        approved_count,
+        failed_count,
+        skipped_count,
+    })
+}
+
+/// Approves the safe pending write cards of every file in one task. It uses the
+/// same per-file rule and the same apply step, so the task button cannot apply
+/// a card that the file button would leave for review. Only files that hold a
+/// safe card are visited.
+#[tauri::command]
+async fn approve_task_safe_cards(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    task_id: String,
+) -> Result<inbox::TaskApprovalResult, String> {
+    let cfg = state.config.lock().map_err(|e| e.to_string())?.clone();
+    let cruise = state.cruise_control.load(Ordering::SeqCst);
+    let record = history::load_history()?
+        .into_iter()
+        .find(|r| r.task_id == task_id)
+        .ok_or_else(|| "Task not found in history.".to_string())?;
+    let plan = inbox::safe_file_plans(&inbox::file_approval_groups(
+        &record,
+        cfg.destructive_diff_threshold,
+    ));
+    let mut approved_count = 0;
+    let mut failed_count = 0;
+    for (target_path, _) in plan {
+        let (approved, failed) =
+            approve_safe_file(&app, &state, &cfg, cruise, &task_id, &target_path).await?;
+        approved_count += approved;
+        failed_count += failed;
+    }
+
+    let skipped_count = history::load_history()?
+        .into_iter()
+        .find(|r| r.task_id == task_id)
+        .map(|record| {
+            record
+                .action_cards
+                .iter()
+                .filter(|card| card.status == "pending_approval")
+                .count()
+        })
+        .unwrap_or(0);
+
+    queue::emit_queue_updated(Some(&app), &state.queue.get_items());
+    Ok(inbox::TaskApprovalResult {
+        approved_count,
+        failed_count,
+        skipped_count,
+    })
+}
+
 #[tauri::command]
 fn batch_reject_cards(
     app: AppHandle,
@@ -4206,6 +4446,11 @@ pub fn run() {
             clear_completed_queue_items,
             get_unified_inbox,
             batch_approve_cards,
+            file_approval_groups,
+            project_file_approval_groups,
+            approve_file_cards,
+            approve_task_safe_cards,
+            approve_project_safe_cards,
             batch_reject_cards,
             get_project_dashboard,
             set_active_project,

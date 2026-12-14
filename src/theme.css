@@ -2795,3 +2795,73 @@ dialog.kodiak-dialog::backdrop {
     white-space: normal;
   }
 }
+
+.pa-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  font-size: 0.84rem;
+  padding-block-end: 0.5rem;
+  border-block-end: 1px solid var(--wiki-border);
+  margin-block-end: 0.5rem;
+}
+.pa-task {
+  border: 1px solid var(--wiki-border);
+  border-radius: var(--wiki-radius-sm);
+  padding: 0.65rem 0.75rem;
+  margin-block-end: 0.7rem;
+  background: var(--wiki-bg-card);
+}
+.pa-task__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+  margin-block-end: 0.5rem;
+  font-size: 0.9rem;
+}
+.pa-file {
+  border-block-start: 1px solid var(--wiki-border);
+  padding-block-start: 0.5rem;
+  margin-block-start: 0.5rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+.pa-file__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.84rem;
+}
+.pa-card {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.82rem;
+  padding-inline-start: 0.2rem;
+}
+.pa-reject-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem;
+}
+.pa-reject-input {
+  inline-size: 13rem;
+  max-inline-size: 55vw;
+  font-size: 0.8rem;
+  padding: 0.25rem 0.45rem;
+}
+.pa-card__title {
+  flex: 1 1 12rem;
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+

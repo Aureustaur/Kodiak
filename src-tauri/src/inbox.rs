@@ -1,6 +1,7 @@
 //! Unified Queue Inbox, Diff Conflict Detection, and Post-Approval Test Hooks (§2.2 Slice 2).
 
-use crate::history::ActionCard;
+use crate::enforcer::ActionClass;
+use crate::history::{ActionCard, TaskRecord};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
@@ -26,6 +27,40 @@ pub struct BatchApprovalResult {
     pub rejected_count: usize,
     pub affected_projects: Vec<String>,
     pub test_hook_results: Vec<TestHookResult>,
+}
+
+/// One file that holds pending approval cards. The Rust rule alone decides
+/// which card ids are safe, so the button count and the command agree.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FileApprovalGroup {
+    pub task_id: String,
+    pub target_path: String,
+    /// Pending write cards in the file that this feature groups.
+    pub pending_count: usize,
+    /// Card ids that the file button can apply.
+    pub safe_card_ids: Vec<String>,
+}
+
+/// Result of approving the safe write cards of one file.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FileApprovalResult {
+    /// Cards that were applied.
+    pub approved_count: usize,
+    /// Cards that failed when Kodiak tried to apply them.
+    pub failed_count: usize,
+    /// Pending cards in this file that were left for a look.
+    pub skipped_count: usize,
+}
+
+/// Result of approving the safe write cards of a whole task.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TaskApprovalResult {
+    /// Cards that were applied across every file.
+    pub approved_count: usize,
+    /// Cards that failed when Kodiak tried to apply them.
+    pub failed_count: usize,
+    /// Cards in the task that still await approval.
+    pub skipped_count: usize,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -139,6 +174,135 @@ pub fn detect_conflicts(items: &mut [UnifiedInboxItem]) {
     }
 }
 
+/// True when a pending card is a file write or folder create that this
+/// feature groups per file.
+pub fn is_pending_write_card(card: &ActionCard) -> bool {
+    if card.status != "pending_approval" {
+        return false;
+    }
+    if !matches!(
+        card.action_class,
+        ActionClass::Create | ActionClass::Overwrite | ActionClass::Mkdir
+    ) {
+        return false;
+    }
+    let path = card.target_path.trim();
+    !path.is_empty() && path != "."
+}
+
+/// True when a pending card can be approved without a per-card look: a plain
+/// file write or folder create, with no safety warning and no large deletion.
+/// Execute and request cards are never safe here, because a command can do
+/// more than the text shows.
+pub fn is_safe_write_card(card: &ActionCard, destructive_threshold: f64) -> bool {
+    if !is_pending_write_card(card) {
+        return false;
+    }
+    if card
+        .inconsistency_note
+        .as_deref()
+        .is_some_and(|note| !note.trim().is_empty())
+    {
+        return false;
+    }
+    if card
+        .warning_chip
+        .as_deref()
+        .is_some_and(|chip| !chip.trim().is_empty())
+    {
+        return false;
+    }
+    match card.removal_ratio {
+        Some(ratio) => ratio <= destructive_threshold,
+        None => true,
+    }
+}
+
+/// Groups the pending write cards of one task per file. This is the only place
+/// that decides which cards are safe per file, so the button count and the
+/// approval command cannot disagree.
+pub fn file_approval_groups(record: &TaskRecord, destructive_threshold: f64) -> Vec<FileApprovalGroup> {
+    let mut groups: Vec<FileApprovalGroup> = Vec::new();
+    for card in record.action_cards.iter().filter(|c| is_pending_write_card(c)) {
+        let path = card.target_path.trim().to_string();
+        let index = match groups.iter().position(|g| g.target_path == path) {
+            Some(index) => index,
+            None => {
+                groups.push(FileApprovalGroup {
+                    task_id: record.task_id.clone(),
+                    target_path: path,
+                    pending_count: 0,
+                    safe_card_ids: Vec::new(),
+                });
+                groups.len() - 1
+            }
+        };
+        groups[index].pending_count += 1;
+        if is_safe_write_card(card, destructive_threshold) {
+            groups[index].safe_card_ids.push(card.card_id.clone());
+        }
+    }
+    groups
+}
+
+/// The files and safe card ids that the task-level button may apply. Files
+/// with no safe card are left out, so this plan holds only cards that the
+/// per-file rule already accepted.
+pub fn safe_file_plans(groups: &[FileApprovalGroup]) -> Vec<(String, Vec<String>)> {
+    groups
+        .iter()
+        .filter(|group| !group.safe_card_ids.is_empty())
+        .map(|group| (group.target_path.clone(), group.safe_card_ids.clone()))
+        .collect()
+}
+
+/// One file of one task that the project-wide approval button may apply.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ProjectSafeFilePlan {
+    pub task_id: String,
+    pub target_path: String,
+    pub safe_card_ids: Vec<String>,
+}
+
+/// The pending write groups of every task in one project. An empty project
+/// path keeps every task. This is the data behind the project panel, so the
+/// count and the filter agree with the button.
+pub fn project_file_approval_groups(
+    records: &[TaskRecord],
+    project_dir: &str,
+    destructive_threshold: f64,
+) -> Vec<FileApprovalGroup> {
+    records
+        .iter()
+        .filter(|record| project_dir.is_empty() || record.project_dir == project_dir)
+        .flat_map(|record| file_approval_groups(record, destructive_threshold))
+        .collect()
+}
+
+/// The files and safe card ids that the project-wide button may apply. It
+/// keeps only tasks in the given project and only files that hold a safe card,
+/// so a flagged card or a command card can never join the plan.
+pub fn project_safe_plans(
+    records: &[TaskRecord],
+    project_dir: &str,
+    destructive_threshold: f64,
+) -> Vec<ProjectSafeFilePlan> {
+    records
+        .iter()
+        .filter(|record| project_dir.is_empty() || record.project_dir == project_dir)
+        .flat_map(|record| {
+            let task_id = record.task_id.clone();
+            safe_file_plans(&file_approval_groups(record, destructive_threshold))
+                .into_iter()
+                .map(move |(target_path, safe_card_ids)| ProjectSafeFilePlan {
+                    task_id: task_id.clone(),
+                    target_path,
+                    safe_card_ids,
+                })
+        })
+        .collect()
+}
+
 /// Detects the standard verification/test command for a given project root (§2.2).
 pub fn detect_project_test_command(project_path: &Path) -> Option<String> {
     if project_path.join("Cargo.toml").exists() {
@@ -163,6 +327,200 @@ pub fn detect_project_test_command(project_path: &Path) -> Option<String> {
 mod tests {
     use super::*;
     use crate::enforcer::ActionClass;
+
+    #[test]
+    fn test_safe_write_card_rules() {
+        let mut card = ActionCard::default();
+        card.status = "pending_approval".to_string();
+        card.action_class = ActionClass::Overwrite;
+        card.target_path = "src/main.rs".to_string();
+        assert!(is_safe_write_card(&card, 0.4));
+
+        card.warning_chip = Some("CAUTION: LARGE-SCALE DELETION (62% of file)".to_string());
+        assert!(!is_safe_write_card(&card, 0.4));
+        card.warning_chip = None;
+
+        card.removal_ratio = Some(0.5);
+        assert!(!is_safe_write_card(&card, 0.4));
+        card.removal_ratio = None;
+
+        card.action_class = ActionClass::Execute;
+        assert!(!is_safe_write_card(&card, 0.4));
+
+        card.action_class = ActionClass::Create;
+        card.target_path = ".".to_string();
+        assert!(!is_safe_write_card(&card, 0.4));
+
+        card.target_path = "src/main.rs".to_string();
+        card.status = "approved".to_string();
+        assert!(!is_safe_write_card(&card, 0.4));
+    }
+
+    #[test]
+    fn test_file_approval_groups_match_safe_cards() {
+        let mut record = TaskRecord::default();
+        record.task_id = "t1".to_string();
+
+        let mut safe = ActionCard::default();
+        safe.card_id = "c1".to_string();
+        safe.status = "pending_approval".to_string();
+        safe.action_class = ActionClass::Overwrite;
+        safe.target_path = "src/main.rs".to_string();
+
+        let mut flagged = ActionCard::default();
+        flagged.card_id = "c2".to_string();
+        flagged.status = "pending_approval".to_string();
+        flagged.action_class = ActionClass::Overwrite;
+        flagged.target_path = "src/main.rs".to_string();
+        flagged.warning_chip = Some("CAUTION: LARGE-SCALE DELETION (62% of file)".to_string());
+
+        let mut shell = ActionCard::default();
+        shell.card_id = "c3".to_string();
+        shell.status = "pending_approval".to_string();
+        shell.action_class = ActionClass::Execute;
+        shell.target_path = "src/main.rs".to_string();
+
+        record.action_cards = vec![safe, flagged, shell];
+        let groups = file_approval_groups(&record, 0.4);
+        assert_eq!(groups.len(), 1);
+        assert_eq!(groups[0].target_path, "src/main.rs");
+        assert_eq!(groups[0].pending_count, 2);
+        assert_eq!(groups[0].safe_card_ids, vec!["c1".to_string()]);
+    }
+
+    #[test]
+    fn test_task_plan_keeps_only_safe_files() {
+        let mut record = TaskRecord::default();
+        record.task_id = "t1".to_string();
+
+        let mut safe_a = ActionCard::default();
+        safe_a.card_id = "a1".to_string();
+        safe_a.status = "pending_approval".to_string();
+        safe_a.action_class = ActionClass::Create;
+        safe_a.target_path = "src/a.rs".to_string();
+
+        let mut safe_b = ActionCard::default();
+        safe_b.card_id = "b1".to_string();
+        safe_b.status = "pending_approval".to_string();
+        safe_b.action_class = ActionClass::Overwrite;
+        safe_b.target_path = "src/b.rs".to_string();
+
+        // Only a flagged card in this file, so the task button must skip it.
+        let mut flagged = ActionCard::default();
+        flagged.card_id = "c1".to_string();
+        flagged.status = "pending_approval".to_string();
+        flagged.action_class = ActionClass::Overwrite;
+        flagged.target_path = "src/c.rs".to_string();
+        flagged.removal_ratio = Some(0.9);
+
+        record.action_cards = vec![safe_a, safe_b, flagged];
+        let plan = safe_file_plans(&file_approval_groups(&record, 0.4));
+
+        assert_eq!(plan.len(), 2);
+        assert_eq!(plan[0], ("src/a.rs".to_string(), vec!["a1".to_string()]));
+        assert_eq!(plan[1], ("src/b.rs".to_string(), vec!["b1".to_string()]));
+        assert!(plan.iter().all(|(path, _)| path != "src/c.rs"));
+    }
+
+    /// The project panel must not list a task from another project.
+    #[test]
+    fn test_project_file_approval_groups_excludes_another_project() {
+        let mut mine = TaskRecord::default();
+        mine.task_id = "t-mine".to_string();
+        mine.project_dir = "/tmp/proj-a".to_string();
+        let mut my_card = ActionCard::default();
+        my_card.card_id = "a1".to_string();
+        my_card.status = "pending_approval".to_string();
+        my_card.action_class = ActionClass::Overwrite;
+        my_card.target_path = "src/a.rs".to_string();
+        mine.action_cards = vec![my_card];
+
+        let mut other = TaskRecord::default();
+        other.task_id = "t-other".to_string();
+        other.project_dir = "/tmp/proj-b".to_string();
+        let mut other_card = ActionCard::default();
+        other_card.card_id = "b1".to_string();
+        other_card.status = "pending_approval".to_string();
+        other_card.action_class = ActionClass::Overwrite;
+        other_card.target_path = "src/b.rs".to_string();
+        other.action_cards = vec![other_card];
+
+        let records = vec![mine, other];
+        let groups = project_file_approval_groups(&records, "/tmp/proj-a", 0.4);
+        assert_eq!(groups.len(), 1);
+        assert_eq!(groups[0].task_id, "t-mine");
+        assert_eq!(groups[0].target_path, "src/a.rs");
+
+        // An empty path keeps both tasks, for the all-projects case.
+        assert_eq!(project_file_approval_groups(&records, "", 0.4).len(), 2);
+    }
+
+    /// The plan that `approve_project_safe_cards` applies must hold only safe
+    /// write cards, never a flagged card or a command card.
+    #[test]
+    fn test_approve_project_safe_cards_never_includes_a_flagged_or_command_card() {
+        let mut record = TaskRecord::default();
+        record.task_id = "t1".to_string();
+        record.project_dir = "/tmp/proj-a".to_string();
+
+        let mut safe = ActionCard::default();
+        safe.card_id = "safe-1".to_string();
+        safe.status = "pending_approval".to_string();
+        safe.action_class = ActionClass::Overwrite;
+        safe.target_path = "src/main.rs".to_string();
+
+        let mut flagged = ActionCard::default();
+        flagged.card_id = "flagged-1".to_string();
+        flagged.status = "pending_approval".to_string();
+        flagged.action_class = ActionClass::Overwrite;
+        flagged.target_path = "src/main.rs".to_string();
+        flagged.warning_chip = Some("CAUTION: LARGE-SCALE DELETION (62% of file)".to_string());
+
+        let mut command = ActionCard::default();
+        command.card_id = "command-1".to_string();
+        command.status = "pending_approval".to_string();
+        command.action_class = ActionClass::Execute;
+        command.target_path = "src/main.rs".to_string();
+
+        record.action_cards = vec![safe, flagged, command];
+
+        let plans = project_safe_plans(&[record], "/tmp/proj-a", 0.4);
+        assert_eq!(plans.len(), 1);
+        assert_eq!(plans[0].task_id, "t1");
+        assert_eq!(plans[0].target_path, "src/main.rs");
+        assert_eq!(plans[0].safe_card_ids, vec!["safe-1".to_string()]);
+        assert!(!plans[0].safe_card_ids.contains(&"flagged-1".to_string()));
+        assert!(!plans[0].safe_card_ids.contains(&"command-1".to_string()));
+    }
+
+    /// A task from another project must stay out of the project-wide plan.
+    #[test]
+    fn test_approve_project_safe_cards_excludes_another_project() {
+        let mut mine = TaskRecord::default();
+        mine.task_id = "t-mine".to_string();
+        mine.project_dir = "/tmp/proj-a".to_string();
+        let mut my_card = ActionCard::default();
+        my_card.card_id = "a1".to_string();
+        my_card.status = "pending_approval".to_string();
+        my_card.action_class = ActionClass::Create;
+        my_card.target_path = "src/a.rs".to_string();
+        mine.action_cards = vec![my_card];
+
+        let mut other = TaskRecord::default();
+        other.task_id = "t-other".to_string();
+        other.project_dir = "/tmp/proj-b".to_string();
+        let mut other_card = ActionCard::default();
+        other_card.card_id = "b1".to_string();
+        other_card.status = "pending_approval".to_string();
+        other_card.action_class = ActionClass::Create;
+        other_card.target_path = "src/b.rs".to_string();
+        other.action_cards = vec![other_card];
+
+        let plans = project_safe_plans(&[mine, other], "/tmp/proj-a", 0.4);
+        assert_eq!(plans.len(), 1);
+        assert_eq!(plans[0].task_id, "t-mine");
+        assert_eq!(plans[0].safe_card_ids, vec!["a1".to_string()]);
+    }
 
     #[test]
     fn test_extract_diff_line_ranges() {

@@ -12,6 +12,7 @@ pub mod pipeline;
 pub mod prompts;
 pub mod queue;
 pub mod run_log;
+pub mod undo;
 pub mod updater;
 
 use serde::{Deserialize, Serialize};
@@ -27,6 +28,7 @@ use history::{
 };
 use memory::{delete_memory_entry, load_all_memories, save_memory_entry, MemoryEntry};
 use prompts::DIGEST_LOG_PROMPT_PREFIX;
+use undo::UndoReport;
 use pipeline::{
     ai_build_wiki_project_service, build_iterative_interpret_context,
     build_local_prior_round_context, build_posture_summary,
@@ -1808,9 +1810,15 @@ pub async fn apply_card_approval(
                     format!("Failed to create parent dir '{}': {e}", parent.display())
                 })?;
             }
+            crate::undo::record_before_write(&record.task_id, &canonical_target)?;
             fs::write(&canonical_target, content).map_err(|e| {
                 format!("Failed to write '{}': {e}", canonical_target.display())
             })?;
+            let _ = crate::undo::record_after_write(
+                &record.task_id,
+                &canonical_target,
+                content.as_bytes(),
+            );
             Some(format!(
                 "Wrote {} bytes to {}",
                 content.len(),
@@ -2039,6 +2047,206 @@ async fn approve_card(
         );
     }
     Ok(updated)
+}
+
+/// Mark write cards as reverted so the interface shows the new file state.
+fn mark_cards_reverted(record: &mut TaskRecord) {
+    let mark = |card: &mut history::ActionCard| {
+        let is_write = matches!(
+            card.action_class,
+            ActionClass::Create | ActionClass::Overwrite
+        );
+        if is_write && (card.status == "approved" || card.status == "auto_executed_grant") {
+            card.status = "reverted".to_string();
+            card.decision_reason = "Reverted by Undo this task".to_string();
+        }
+    };
+    for card in record.action_cards.iter_mut() {
+        mark(card);
+    }
+    for round in record.rounds.iter_mut() {
+        for card in round.action_cards.iter_mut() {
+            mark(card);
+        }
+    }
+}
+
+#[tauri::command]
+fn list_undo_tasks() -> Result<Vec<String>, String> {
+    crate::undo::tasks_with_undo()
+}
+
+/// The content of a file before the task wrote it, from the saved undo copy.
+#[tauri::command]
+fn read_undo_copy(task_id: String, target_path: String) -> Result<Option<String>, String> {
+    crate::undo::read_before_copy(&task_id, &target_path)
+}
+
+/// Unified diff from the saved copy to the task's final content.
+#[tauri::command]
+fn task_file_diff(
+    task_id: String,
+    target_path: String,
+    final_content: String,
+) -> Result<Option<String>, String> {
+    crate::undo::diff_before_to(&task_id, &target_path, &final_content)
+}
+
+/// Open a file from a project in the operating system's default editor.
+#[tauri::command]
+fn open_project_file(project_dir: String, target_path: String) -> Result<(), String> {
+    let project = std::fs::canonicalize(&project_dir)
+        .map_err(|e| format!("Project folder not found: {e}"))?;
+    let candidate = if std::path::Path::new(&target_path).is_absolute() {
+        std::path::PathBuf::from(&target_path)
+    } else {
+        project.join(&target_path)
+    };
+    let target = std::fs::canonicalize(&candidate)
+        .map_err(|e| format!("File not found: {e}"))?;
+    if !target.starts_with(&project) {
+        return Err("That file is outside the project.".to_string());
+    }
+    if !target.is_file() {
+        return Err("That path is not a file.".to_string());
+    }
+
+    #[cfg(target_os = "windows")]
+    let program = "explorer";
+    #[cfg(target_os = "macos")]
+    let program = "open";
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let program = "xdg-open";
+
+    std::process::Command::new(program)
+        .arg(&target)
+        .spawn()
+        .map_err(|e| format!("Failed to open the file: {e}"))?;
+    Ok(())
+}
+
+#[tauri::command]
+fn undo_task(app: AppHandle, task_id: String, force: bool) -> Result<UndoReport, String> {
+    let all = load_history()?;
+    let mut record = all
+        .into_iter()
+        .find(|r| r.task_id == task_id)
+        .ok_or_else(|| format!("Task {task_id} not found"))?;
+
+    let report = crate::undo::undo_task(&task_id, Path::new(&record.project_dir), force)?;
+    mark_cards_reverted(&mut record);
+
+    append_journal_note(
+        &task_id,
+        "undo_applied",
+        &format!(
+            "Undo restored {} file(s), removed {} file(s), skipped {} file(s)",
+            report.restored.len(),
+            report.removed.len(),
+            report.skipped.len()
+        ),
+    );
+    save_and_return_record(record)?;
+    emit_ticker_log(
+        Some(&app),
+        &task_id,
+        "execute",
+        "warn",
+        format!(
+            "Undo: {} file(s) restored, {} file(s) removed",
+            report.restored.len(),
+            report.removed.len()
+        ),
+    );
+    Ok(report)
+}
+
+/// Mark the write cards of one file as reverted. Cards for other files keep
+/// their state, because a file revert touches one file only.
+fn mark_file_cards_reverted(record: &mut TaskRecord, project_dir: &str, reverted: &str) {
+    let reverted_canonical = std::fs::canonicalize(reverted).ok();
+    let same_file = |card: &history::ActionCard| -> bool {
+        if card.target_path == reverted {
+            return true;
+        }
+        let candidate = if Path::new(&card.target_path).is_absolute() {
+            PathBuf::from(&card.target_path)
+        } else {
+            Path::new(project_dir).join(&card.target_path)
+        };
+        match (&reverted_canonical, std::fs::canonicalize(&candidate)) {
+            (Some(saved), Ok(wanted)) => *saved == wanted,
+            _ => false,
+        }
+    };
+    let mark = |card: &mut history::ActionCard| {
+        let is_write = matches!(
+            card.action_class,
+            ActionClass::Create | ActionClass::Overwrite
+        );
+        if is_write
+            && same_file(card)
+            && (card.status == "approved" || card.status == "auto_executed_grant")
+        {
+            card.status = "reverted".to_string();
+            card.decision_reason = "Reverted by Revert this file".to_string();
+        }
+    };
+    for card in record.action_cards.iter_mut() {
+        mark(card);
+    }
+    for round in record.rounds.iter_mut() {
+        for card in round.action_cards.iter_mut() {
+            mark(card);
+        }
+    }
+}
+
+/// Put back the saved copy of one file from a task, and leave the other files
+/// alone. A file that changed after the task stops the revert until the user
+/// chooses to overwrite it.
+#[tauri::command]
+fn undo_file(
+    app: AppHandle,
+    task_id: String,
+    target_path: String,
+    force: bool,
+) -> Result<UndoReport, String> {
+    let all = load_history()?;
+    let mut record = all
+        .into_iter()
+        .find(|r| r.task_id == task_id)
+        .ok_or_else(|| format!("Task {task_id} not found"))?;
+
+    let project_dir = record.project_dir.clone();
+    let report = crate::undo::undo_task_file(
+        &task_id,
+        Path::new(&project_dir),
+        &target_path,
+        force,
+    )?;
+
+    if !report.restored.is_empty() || !report.removed.is_empty() {
+        mark_file_cards_reverted(&mut record, &project_dir, &target_path);
+        append_journal_note(
+            &task_id,
+            "undo_file_applied",
+            &format!(
+                "Reverted one file ({target_path}): {} restored, {} removed",
+                report.restored.len(),
+                report.removed.len()
+            ),
+        );
+        save_and_return_record(record)?;
+        emit_ticker_log(
+            Some(&app),
+            &task_id,
+            "execute",
+            "warn",
+            format!("Reverted one file: {target_path}"),
+        );
+    }
+    Ok(report)
 }
 
 #[tauri::command]
@@ -4422,6 +4630,12 @@ pub fn run() {
             cancel_active_iteration,
             approve_card,
             reject_card,
+            undo_task,
+            undo_file,
+            list_undo_tasks,
+            read_undo_copy,
+            task_file_diff,
+            open_project_file,
             get_task_history,
             toggle_task_star,
             delete_task_record,

@@ -4376,9 +4376,15 @@ pub async fn run_execute_stage_advanced(
                                 let _ = fs::create_dir_all(parent);
                             }
                         }
+                        crate::undo::record_before_write(task_id, &target)?;
                         fs::write(&target, &new_content).map_err(|e| {
                             format!("Failed to write '{}': {e}", target.display())
                         })?;
+                        let _ = crate::undo::record_after_write(
+                            task_id,
+                            &target,
+                            new_content.as_bytes(),
+                        );
                         log_decision(
                             task_id,
                             step.id,

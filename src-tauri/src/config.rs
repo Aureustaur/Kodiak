@@ -390,7 +390,35 @@ pub fn config_file_path() -> Result<PathBuf, String> {
     Ok(base.join("kodiak").join("config.toml"))
 }
 
+#[cfg(test)]
+std::thread_local! {
+    static TEST_DATA_DIR: std::cell::RefCell<Option<PathBuf>> = std::cell::RefCell::new(None);
+}
+
+/// Test seam: send data folder calls on this thread to `dir` until the returned
+/// guard is dropped. Other threads keep the real data folder.
+#[cfg(test)]
+pub fn override_data_dir(dir: PathBuf) -> DataDirOverride {
+    TEST_DATA_DIR.with(|slot| *slot.borrow_mut() = Some(dir));
+    DataDirOverride
+}
+
+#[cfg(test)]
+pub struct DataDirOverride;
+
+#[cfg(test)]
+impl Drop for DataDirOverride {
+    fn drop(&mut self) {
+        TEST_DATA_DIR.with(|slot| *slot.borrow_mut() = None);
+    }
+}
+
 pub fn data_dir_path() -> Result<PathBuf, String> {
+    #[cfg(test)]
+    if let Some(dir) = TEST_DATA_DIR.with(|slot| slot.borrow().clone()) {
+        fs::create_dir_all(&dir).map_err(|e| format!("Failed to create data directory: {e}"))?;
+        return Ok(dir);
+    }
     if let Ok(override_dir) = std::env::var("KODIAK_DATA_DIR").or_else(|_| std::env::var("FOREMAN_DATA_DIR")) {
         let dir = PathBuf::from(override_dir);
         fs::create_dir_all(&dir).map_err(|e| format!("Failed to create data directory: {e}"))?;
@@ -439,6 +467,14 @@ pub fn memory_dir_path() -> Result<PathBuf, String> {
 pub fn runs_dir_path() -> Result<PathBuf, String> {
     let dir = data_dir_path()?.join("runs");
     fs::create_dir_all(&dir).map_err(|e| format!("Failed to create runs directory: {e}"))?;
+    Ok(dir)
+}
+
+/// Folder for exported task reports. The files are plain Markdown, so the user
+/// can read or share them outside Kodiak.
+pub fn reports_dir_path() -> Result<PathBuf, String> {
+    let dir = data_dir_path()?.join("reports");
+    fs::create_dir_all(&dir).map_err(|e| format!("Failed to create reports directory: {e}"))?;
     Ok(dir)
 }
 

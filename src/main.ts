@@ -129,6 +129,43 @@ interface MissionRecord {
   planning: boolean;
 }
 
+/// One file with pending approval cards. Rust decides the safe card ids, so
+/// the button count and the approval command always agree.
+interface FileApprovalGroup {
+  task_id: string;
+  target_path: string;
+  pending_count: number;
+  safe_card_ids: string[];
+}
+
+/// Result of approving the safe pending write cards of one file.
+interface FileApprovalResult {
+  approved_count: number;
+  failed_count: number;
+  skipped_count: number;
+}
+
+/// Result of approving the safe pending write cards of a whole task.
+interface TaskApprovalResult {
+  approved_count: number;
+  failed_count: number;
+  skipped_count: number;
+}
+
+/// Five-line recap from the local model.
+interface CatchUpResult {
+  model: string;
+  lines: string[];
+}
+
+/// One open planning-document item offered as the next step.
+interface NextStepSuggestion {
+  title: string;
+  prompt: string;
+  source: string;
+  line: number;
+}
+
 interface MissionStartResult {
   mission_id: string;
   summary: string;
@@ -514,38 +551,26 @@ interface ActionCard {
   suggested_default?: string | null;
 }
 
-/// One file with pending approval cards. Rust decides the safe card ids, so
-/// the button count and the approval command always agree.
-interface FileApprovalGroup {
-  task_id: string;
-  target_path: string;
-  pending_count: number;
-  safe_card_ids: string[];
-}
-
-/// Five-line recap from the local model.
-interface CatchUpResult {
-  model: string;
-  lines: string[];
-}
-
-/// Result of approving the safe pending write cards of one file.
-interface FileApprovalResult {
-  approved_count: number;
-  failed_count: number;
-  skipped_count: number;
-}
-
-/// Result of approving the safe pending write cards of a whole task.
-interface TaskApprovalResult {
-  approved_count: number;
-  failed_count: number;
-  skipped_count: number;
-}
-
 interface BatchCardTarget {
   task_id: string;
   card_id: string;
+}
+
+interface UndoReport {
+  restored: string[];
+  removed: string[];
+  skipped: string[];
+  conflicts: string[];
+  overwritten: string[];
+}
+
+interface PaletteItem {
+  kind: "project" | "task" | "memory" | "journal" | "setting" | "action";
+  label: string;
+  detail: string;
+  /// Extra text to search, such as a prompt, a memory body, or raw journal text.
+  search?: string;
+  run: () => void | Promise<void>;
 }
 
 interface TestHookResult {
@@ -749,6 +774,18 @@ interface AppState {
   journal: JournalEntry[];
   uiBannerError: string | null;
   uiBannerInfo: string | null;
+  undoConflicts: { taskId: string; files: string[]; targetPath?: string } | null;
+  undoTaskIds: Set<string>;
+  paletteOpen: boolean;
+  paletteQuery: string;
+  paletteIndex: number;
+  statusDetailsOpen: boolean;
+  setupChecklistHidden: boolean;
+  shortcutsHelpOpen: boolean;
+  diffViews: Record<string, "diff" | "before" | "after">;
+  diffBefore: Record<string, string | null>;
+  diffChanges: Record<string, string | null>;
+  diffFiles: Record<string, { taskId: string; target: string; finalContent: string }>;
   stages: Record<StageName, StageStatus>;
   ticker: TickerLine[];
   tickerLocked: boolean;
@@ -771,6 +808,8 @@ interface AppState {
   activeMemoryModal: MemoryEntry | null;
   isEditingMemory: boolean;
   pendingDeleteMemoryId: string | null;
+  recipesOpen: boolean;
+  recipeDraft: { id: string; name: string; prompt: string } | null;
   mentionQuery: string | null;
   cloudToast: { show: boolean; count: number } | null;
   sessionAltConsent: boolean;
@@ -784,15 +823,34 @@ interface AppState {
   missionMaxSteps: number;
   missionId: string | null;
   missions: MissionRecord[];
+  nextStep: NextStepSuggestion | null;
+  nextStepProject: string | null;
+  nextStepLoading: boolean;
+  catchUp: { taskId: string | null; lines: string[]; model: string } | null;
+  catchUpBusy: boolean;
   queueDrawerTab: "queue" | "inbox";
   unifiedInbox: UnifiedInboxResponse | null;
   selectedInboxCardIds: string[];
   inboxRunTestHook: boolean;
   lastBatchApprovalResult: BatchApprovalResult | null;
   batchApproving: boolean;
+  inboxRejectOpen: boolean;
+  inboxFilter: "all" | "conflicts" | "safe";
+  dashboardData: MultiProjectDashboardResponse | null;
+  followupText: string;
+  expandedRounds: Record<number, boolean>;
+  lastBatchApprovedTaskIds: string[];
+  /// Short result of the last per-task action, shown under the task toolbar.
+  taskActionNote: { taskId: string; text: string; tone: "info" | "error" } | null;
+  compareOpen: boolean;
+  compareWithTaskId: string | null;
+  /// Journal entries per changed file, loaded on demand.
+  fileHistory: Record<string, JournalEntry[] | "loading">;
+  /// Per-file approval groups for the open task, from Rust.
+  fileApprovalGroups: FileApprovalGroup[];
+  /// Task id that the groups above were loaded for.
+  fileApprovalGroupsTaskId: string | null;
   /// Project-wide approval panel.
-  catchUp: { taskId: string | null; lines: string[]; model: string } | null;
-  catchUpBusy: boolean;
   projectApprovalsOpen: boolean;
   projectApprovalsBusy: boolean;
   projectApprovalsNote: { text: string; tone: "info" | "error" } | null;
@@ -800,12 +858,6 @@ interface AppState {
   projectApprovalsReject: { cardKey: string; taskId: string; cardId: string } | null;
   /// Per-file approval groups for every task in the active project.
   projectApprovalGroups: FileApprovalGroup[];
-  inboxRejectOpen: boolean;
-  inboxFilter: "all" | "conflicts" | "safe";
-  dashboardData: MultiProjectDashboardResponse | null;
-  followupText: string;
-  expandedRounds: Record<number, boolean>;
-  lastBatchApprovedTaskIds: string[];
   tickerCollapsed: boolean;
   planReviseText: string;
   uncheckedPlanSteps: Record<number, boolean>;
@@ -871,19 +923,17 @@ const state: AppState = {
   missionMaxSteps: 8,
   missionId: null,
   missions: [],
+  nextStep: null,
+  nextStepProject: null,
+  nextStepLoading: false,
+  catchUp: null,
+  catchUpBusy: false,
   queueDrawerTab: "queue",
   unifiedInbox: null,
   selectedInboxCardIds: [],
   inboxRunTestHook: true,
   lastBatchApprovalResult: null,
   batchApproving: false,
-  catchUp: null,
-  catchUpBusy: false,
-  projectApprovalsOpen: false,
-  projectApprovalsBusy: false,
-  projectApprovalsNote: null,
-  projectApprovalsReject: null,
-  projectApprovalGroups: [],
   inboxRejectOpen: false,
   inboxFilter: "all",
   health: null,
@@ -924,6 +974,18 @@ const state: AppState = {
   journal: [],
   uiBannerError: null,
   uiBannerInfo: null,
+  undoConflicts: null,
+  undoTaskIds: new Set<string>(),
+  paletteOpen: false,
+  paletteQuery: "",
+  paletteIndex: 0,
+  statusDetailsOpen: false,
+  setupChecklistHidden: false,
+  shortcutsHelpOpen: false,
+  diffViews: {},
+  diffBefore: {},
+  diffChanges: {},
+  diffFiles: {},
   stages: { interpret: "idle", execute: "idle", verify: "idle", done: "idle" },
   ticker: [],
   tickerLocked: false,
@@ -946,6 +1008,8 @@ const state: AppState = {
   activeMemoryModal: null,
   isEditingMemory: false,
   pendingDeleteMemoryId: null,
+  recipesOpen: false,
+  recipeDraft: null,
   mentionQuery: null,
   cloudToast: null,
   sessionAltConsent: false,
@@ -954,6 +1018,17 @@ const state: AppState = {
   followupText: "",
   expandedRounds: {},
   lastBatchApprovedTaskIds: [],
+  taskActionNote: null,
+  compareOpen: false,
+  compareWithTaskId: null,
+  fileHistory: {},
+  fileApprovalGroups: [],
+  fileApprovalGroupsTaskId: null,
+  projectApprovalsOpen: false,
+  projectApprovalsBusy: false,
+  projectApprovalsNote: null,
+  projectApprovalsReject: null,
+  projectApprovalGroups: [],
   tickerCollapsed: false,
   planReviseText: "",
   uncheckedPlanSteps: {},
@@ -1147,6 +1222,12 @@ function handlePipelineEvent(ev: PipelineEvent): void {
         if (ev.status === "completed" && (ev.stage === "interpret" || ev.stage === "verify")) {
           checkCloudStatusToast();
         }
+        // A finished task may have closed the item the hint points at. Read the
+        // planning files again so the strip does not offer work that is done.
+        const finished =
+          (st === "done" && (ev.status === "completed" || ev.status === "failed")) ||
+          (st === "verify" && ev.status === "failed");
+        if (finished) void refreshNextStepSuggestion(true);
       }
       if (ev.task_id && !state.readOnlyHistorical) {
         refreshAllState().then(() => {
@@ -1222,23 +1303,179 @@ function escapeHtml(raw: string | null | undefined): string {
   return div.innerHTML;
 }
 
-function renderDiffLines(diffOrCmd: string): string {
-  return diffOrCmd
-    .split("\n")
-    .map((line) => {
-      const safe = escapeHtml(line);
-      if (line.startsWith("+++") || line.startsWith("---") || line.startsWith("@@")) {
-        return `<span class="diff-line diff-line--hdr">${safe}</span>`;
-      }
-      if (line.startsWith("+")) {
-        return `<span class="diff-line diff-line--add">${safe}</span>`;
-      }
-      if (line.startsWith("-")) {
-        return `<span class="diff-line diff-line--del">${safe}</span>`;
-      }
-      return `<span class="diff-line">${safe}</span>`;
+/// Plain text from small, trusted HTML built in this file.
+function htmlToText(html: string): string {
+  const div = document.createElement("div");
+  div.innerHTML = html;
+  return div.textContent ?? "";
+}
+
+interface DiffRowData {
+  kind: "hdr" | "add" | "del" | "ctx";
+  oldCell: string;
+  newCell: string;
+  sign: string;
+  text: string;
+  codeHtml: string;
+}
+
+/// Words, whitespace, and single punctuation marks. Words keep their place.
+function wordTokens(line: string): string[] {
+  return line.match(/[A-Za-z0-9_]+|\s+|[^A-Za-z0-9_\s]/g) ?? [];
+}
+
+/// Tokens that are not part of the longest common sub-sequence changed.
+function wordMarks(
+  oldTokens: string[],
+  newTokens: string[]
+): { oldMark: boolean[]; newMark: boolean[] } {
+  const oldMark = oldTokens.map(() => false);
+  const newMark = newTokens.map(() => false);
+  const markAll = () => {
+    oldTokens.forEach((tok, i) => (oldMark[i] = tok.trim().length > 0));
+    newTokens.forEach((tok, i) => (newMark[i] = tok.trim().length > 0));
+    return { oldMark, newMark };
+  };
+  const n = oldTokens.length;
+  const m = newTokens.length;
+  // Very long lines fall back to a whole-line mark to keep the view responsive.
+  if (n === 0 || m === 0 || n * m > 40000) return markAll();
+
+  const dp: number[][] = Array.from({ length: n + 1 }, () =>
+    new Array<number>(m + 1).fill(0)
+  );
+  for (let i = n - 1; i >= 0; i--) {
+    for (let j = m - 1; j >= 0; j--) {
+      dp[i][j] =
+        oldTokens[i] === newTokens[j]
+          ? dp[i + 1][j + 1] + 1
+          : Math.max(dp[i + 1][j], dp[i][j + 1]);
+    }
+  }
+
+  let i = 0;
+  let j = 0;
+  while (i < n && j < m) {
+    if (oldTokens[i] === newTokens[j]) {
+      i++;
+      j++;
+    } else if (dp[i + 1][j] >= dp[i][j + 1]) {
+      oldMark[i] = oldTokens[i].trim().length > 0;
+      i++;
+    } else {
+      newMark[j] = newTokens[j].trim().length > 0;
+      j++;
+    }
+  }
+  for (; i < n; i++) oldMark[i] = oldTokens[i].trim().length > 0;
+  for (; j < m; j++) newMark[j] = newTokens[j].trim().length > 0;
+  return { oldMark, newMark };
+}
+
+function renderWordTokens(tokens: string[], marks: boolean[]): string {
+  return tokens
+    .map((tok, i) => {
+      const safe = escapeHtml(tok);
+      return marks[i] ? `<mark class="diff-word">${safe}</mark>` : safe;
     })
-    .join("\n");
+    .join("");
+}
+
+/// Unified diff rows with old and new line numbers.
+/// Paired removed and added lines also mark the words that changed.
+/// Text that is not a diff (a command) gets one number per line.
+function renderDiffLines(diffOrCmd: string): string {
+  const lines = diffOrCmd.replace(/\r\n/g, "\n").split("\n");
+  let oldNo = 0;
+  let newNo = 0;
+  let inHunk = false;
+  const rows: DiffRowData[] = lines.map((line) => {
+    let kind: "hdr" | "add" | "del" | "ctx" = "ctx";
+    let oldCell = "";
+    let newCell = "";
+    let sign = " ";
+    if (line.startsWith("@@")) {
+      const match = line.match(/^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/);
+      if (match) {
+        oldNo = Number(match[1]);
+        newNo = Number(match[2]);
+        inHunk = true;
+      }
+      kind = "hdr";
+      sign = "";
+    } else if (line.startsWith("+++") || line.startsWith("---") || line.startsWith("\\")) {
+      kind = "hdr";
+      sign = "";
+    } else if (line.startsWith("+")) {
+      kind = "add";
+      newCell = String(newNo++);
+      sign = "+";
+    } else if (line.startsWith("-")) {
+      kind = "del";
+      oldCell = String(oldNo++);
+      sign = "-";
+    } else if (inHunk) {
+      oldCell = String(oldNo++);
+      newCell = String(newNo++);
+    } else {
+      newCell = String(newNo++);
+    }
+    return { kind, oldCell, newCell, sign, text: line, codeHtml: escapeHtml(line) };
+  });
+
+  // Pair each run of removed lines with the added lines that follow it.
+  for (let i = 0; i < rows.length; i++) {
+    if (rows[i].kind !== "del") continue;
+    let delEnd = i;
+    while (delEnd < rows.length && rows[delEnd].kind === "del") delEnd++;
+    if (delEnd >= rows.length || rows[delEnd].kind !== "add") {
+      i = delEnd - 1;
+      continue;
+    }
+    let addEnd = delEnd;
+    while (addEnd < rows.length && rows[addEnd].kind === "add") addEnd++;
+    const pairs = Math.min(delEnd - i, addEnd - delEnd);
+    for (let k = 0; k < pairs; k++) {
+      const delRow = rows[i + k];
+      const addRow = rows[delEnd + k];
+      const oldTokens = wordTokens(delRow.text.slice(1));
+      const newTokens = wordTokens(addRow.text.slice(1));
+      const marks = wordMarks(oldTokens, newTokens);
+      delRow.codeHtml = `${escapeHtml(delRow.text.slice(0, 1))}${renderWordTokens(
+        oldTokens,
+        marks.oldMark
+      )}`;
+      addRow.codeHtml = `${escapeHtml(addRow.text.slice(0, 1))}${renderWordTokens(
+        newTokens,
+        marks.newMark
+      )}`;
+    }
+    i = addEnd - 1;
+  }
+
+  return rows
+    .map(
+      (row) =>
+        `<div class="diff-row diff-row--${row.kind}"><span class="diff-gutter">${row.oldCell}</span><span class="diff-gutter">${row.newCell}</span><span class="diff-sign">${row.sign}</span><span class="diff-code">${row.codeHtml}</span></div>`
+    )
+    .join("");
+}
+
+/// Plain file content with one line number per line.
+function renderNumberedText(text: string): string {
+  if (text.length === 0) return `<p class="muted">This file is empty.</p>`;
+  return text
+    .replace(/\r\n/g, "\n")
+    .split("\n")
+    .map(
+      (line, index) =>
+        `<div class="diff-row diff-row--ctx"><span class="diff-gutter"></span><span class="diff-gutter">${
+          index + 1
+        }</span><span class="diff-sign"> </span><span class="diff-code">${escapeHtml(
+          line
+        )}</span></div>`
+    )
+    .join("");
 }
 
 function verdictBadgeClass(verdict: string | undefined): string {
@@ -1268,6 +1505,8 @@ function cardBorderClass(status: string, actionClass?: string): string {
     case "provided":
     case "auto_executed_grant":
       return "action-card action-card--approved";
+    case "reverted":
+      return "action-card action-card--skipped";
     case "rejected":
     case "denied":
     case "declined":
@@ -1299,6 +1538,8 @@ function cardStatusBadge(card: ActionCard): string {
       return `<span class="badge badge--bad">Auto-Declined (Deny List)</span>`;
     case "skipped":
       return `<span class="badge badge--warn">Skipped</span>`;
+    case "reverted":
+      return `<span class="badge badge--warn">Reverted (Undo)</span>`;
     case "rejected":
       return `<span class="badge badge--bad">Rejected</span>`;
     case "denied":
@@ -2095,20 +2336,24 @@ async function openCreateProjectModal(
 }
 
 async function refreshAllState(): Promise<void> {
+  // Read the per-file approval groups again after the next render.
+  state.fileApprovalGroupsTaskId = null;
   try {
-    const [cfg, cruise, health, hist, journal, mems, hwProfile, qItems, missionList, uInbox, pDash] = await Promise.all([
+    const [cfg, cruise, health, hist, journal, mems, hwProfile, qItems, missionList, uInbox, pDash, undoIds] = await Promise.all([
       invoke<AppConfig>("get_config"),
       invoke<boolean>("get_cruise_control"),
       invoke<HealthStatus>("check_health"),
       invoke<TaskRecord[]>("get_task_history"),
-      invoke<JournalEntry[]>("get_journal_entries", { limit: 50 }),
+      invoke<JournalEntry[]>("get_journal_entries", { limit: 200 }),
       invoke<MemoryEntry[]>("get_memories"),
       invoke<HardwareProfile>("get_hardware_profile").catch(() => null),
       invoke<QueueItem[]>("get_queue_items").catch(() => []),
       invoke<MissionRecord[]>("list_missions").catch(() => []),
       invoke<UnifiedInboxResponse>("get_unified_inbox").catch(() => null),
       invoke<MultiProjectDashboardResponse>("get_project_dashboard").catch(() => null),
+      invoke<string[]>("list_undo_tasks").catch(() => [] as string[]),
     ]);
+    state.undoTaskIds = new Set(undoIds);
     state.config = cfg;
     applyCustomCss(cfg?.custom_css);
 
@@ -2183,6 +2428,7 @@ async function refreshAllState(): Promise<void> {
   } catch (err) {
     state.uiBannerError = `State refresh error: ${String(err)}`;
   }
+  void refreshNextStepSuggestion();
   renderApp();
   checkCloudStatusToast();
 
@@ -2253,6 +2499,10 @@ function renderHeader(): string {
       </nav>
 
       <div class="row-inline">
+        <button type="button" id="command-palette-btn" class="btn btn--sm palette-trigger" title="Search or run a command (Ctrl+K)">
+          <span>Commands</span>
+          <span class="kbd">Ctrl+K</span>
+        </button>
         ${
           activeProjectPendingCount() > 0
             ? `<button type="button" id="project-approvals-btn" class="btn btn--sm" title="Review every pending card in this project">Approvals ${activeProjectPendingCount()}</button>`
@@ -2268,7 +2518,7 @@ function renderHeader(): string {
               ? 'btn--primary'
               : ''
           }"
-          title="Toggle Multi-Task Queue & Unified Approval Inbox"
+          title="Toggle the multi-task queue and the card review list"
         >
           <span>Queue</span>
           ${
@@ -2282,119 +2532,371 @@ function renderHeader(): string {
                 }; color:#fff; font-size:0.7rem; margin-inline-start:0.3rem;">${state.queueItems.length}</span>`
               : ""
           }
-          ${
-            state.unifiedInbox && state.unifiedInbox.total_pending > 0
-              ? `<span class="nav-tab__badge" style="background:${
-                  state.unifiedInbox.conflict_count > 0 ? '#ef4444' : '#a855f7'
-                }; color:#fff; font-size:0.7rem; margin-inline-start:0.3rem;" title="${state.unifiedInbox.total_pending} card(s) pending approval across all tasks${state.unifiedInbox.conflict_count > 0 ? ' (' + state.unifiedInbox.conflict_count + ' diff conflict!)' : ''}">Inbox: ${state.unifiedInbox.total_pending}${state.unifiedInbox.conflict_count > 0 ? ' [CONFLICT]' : ''}</span>`
-              : ""
-          }
         </button>
         ${
           state.readOnlyHistorical
             ? `<button type="button" id="return-workbench-btn" class="btn btn--sm btn--primary" title="Exit historical mode and return to active workbench">← Return to Live Workbench</button>`
             : ""
         }
-        ${
-          state.currentTask
-            ? `<button type="button" id="copy-task-transcript-btn" class="btn btn--sm" title="Copy full task transcript as Markdown"> Copy Task</button>
-               <button type="button" id="view-current-run-log-btn" class="btn btn--sm" data-task-id="${escapeHtml(state.currentTask.task_id)}" title="View diagnostic run log"> Run Log</button>`
-            : ""
-        }
-        ${
-          cfg?.dry_run
-            ? `<span class="badge badge--warn" title="Dry-run suppresses all writes and command execution">DRY-RUN ON</span>`
-            : ""
-        }
-        <button
-          type="button"
-          id="cruise-toggle-btn"
-          class="cruise-switch"
-          aria-pressed="${state.cruiseControl}"
-          title="Session-only master switch. OFF queues all writes/commands; ON allows unattended actions permitted by each directory's grant level."
-        >
-          <span class="cruise-dot"></span>
-          <span>Cruise Control: ${state.cruiseControl ? "ON" : "OFF"}</span>
-        </button>
       </div>
     </header>
   `;
 }
 
-function renderHealthStrip(): string {
-  const h = state.health;
-  const cfg = state.config;
-  if (!h || !cfg) return "";
+interface StatusNotice {
+  tone: "error" | "warn" | "info";
+  text: string;
+}
 
-  const bridgeDot = h.bridge_reachable ? "status-dot is-ok" : "status-dot is-bad";
+/// The short list that the status line counts. Full text lives in Details.
+function statusNotices(): StatusNotice[] {
+  const cfg = state.config;
+  if (!cfg) return [];
+  const notices: StatusNotice[] = [];
+  if (state.uiBannerError) {
+    notices.push({ tone: "error", text: `Error: ${state.uiBannerError}` });
+  }
+
+  // The checklist owns these first-run messages while it is on screen.
+  if (!setupChecklistVisible()) {
+    if (cfg.whitelist.length === 0) {
+      notices.push({ tone: "warn", text: "No project is whitelisted. Add one in Settings." });
+    }
+    if (
+      state.lumoAuthStatus &&
+      state.lumoAuthStatus.tamer_found &&
+      !state.lumoAuthStatus.authenticated &&
+      !state.lumoAuthBannerDismissed
+    ) {
+      notices.push({ tone: "error", text: "Lumo Bridge needs authentication." });
+    }
+    if (!state.health?.bridge_reachable) {
+      notices.push({ tone: "warn", text: "Cloud planning is offline. Start the bridge in Details." });
+    }
+    if (!cfg.wiki_configured) {
+      notices.push({ tone: "info", text: "BenchBear is not set up yet." });
+    }
+  }
+
+  if (
+    state.updateCheck?.update_available &&
+    !state.updateBannerDismissed &&
+    cfg.skipped_update_version !== state.updateCheck.latest_version
+  ) {
+    notices.push({ tone: "info", text: `Update available: v${state.updateCheck.latest_version}.` });
+  }
+  if (state.uiBannerInfo) {
+    notices.push({ tone: "info", text: state.uiBannerInfo });
+  }
+  return notices;
+}
+
+/// The messages that used to be separate banners, shown inside Details.
+function renderStatusNotices(): string {
+  const cfg = state.config!;
+  return `
+    ${
+      state.uiBannerError
+        ? `<div class="stage-alert">
+            <span><strong>Error:</strong> ${escapeHtml(state.uiBannerError)}</span>
+            <button type="button" id="dismiss-error-btn" class="btn btn--sm">Dismiss</button>
+          </div>`
+        : ""
+    }
+    ${
+      state.uiBannerInfo
+        ? `<div class="posture-banner is-cruise">
+            <span>${escapeHtml(state.uiBannerInfo)}</span>
+            <button type="button" id="dismiss-info-btn" class="btn btn--sm">Dismiss</button>
+          </div>`
+        : ""
+    }
+    ${
+      state.updateCheck?.update_available &&
+      !state.updateBannerDismissed &&
+      cfg.skipped_update_version !== state.updateCheck.latest_version
+        ? `<div class="posture-banner is-cruise" style="justify-content:space-between; flex-wrap:wrap; gap:0.5rem;">
+            <span><strong>Update Available:</strong> Kodiak v${escapeHtml(state.updateCheck.latest_version)} is on GitHub Releases (running v${escapeHtml(state.updateCheck.current_version)}).</span>
+            <div class="row-inline" style="gap:0.4rem;">
+              <button type="button" id="banner-view-update-btn" class="btn btn--sm btn--primary">View Update</button>
+              <button type="button" id="banner-skip-update-btn" class="btn btn--sm">Skip v${escapeHtml(state.updateCheck.latest_version)}</button>
+              <button type="button" id="banner-dismiss-update-btn" class="btn btn--sm">Dismiss</button>
+            </div>
+          </div>`
+        : ""
+    }
+    ${
+      state.lumoAuthStatus &&
+      state.lumoAuthStatus.tamer_found &&
+      !state.lumoAuthStatus.authenticated &&
+      !state.lumoAuthBannerDismissed
+        ? `<div class="stage-alert" style="justify-content:space-between; flex-wrap:wrap; gap:0.5rem;">
+            <span><strong>Lumo Bridge Authentication Needed:</strong> ${escapeHtml(
+              state.lumoAuthStatus.status_text.replace(/\s+/g, " ").trim()
+            )}. lumo-tamer has been stopped to prevent background retries.</span>
+            <div class="row-inline" style="gap:0.4rem;">
+              <button type="button" id="banner-reauth-lumo-btn" class="btn btn--sm btn--primary">Re-auth Lumo</button>
+              <button type="button" id="dismiss-lumo-auth-banner-btn" class="btn btn--sm">Dismiss</button>
+            </div>
+          </div>`
+        : ""
+    }
+    ${
+      !cfg.wiki_configured
+        ? `<div class="stage-alert" style="background:var(--wiki-surface); border:1px solid var(--wiki-accent); border-radius:var(--wiki-radius-sm); padding:0.75rem 1rem; display:flex; justify-content:space-between; align-items:center; gap:1rem; flex-wrap:wrap;">
+            <div style="display:flex; flex-direction:column; gap:0.25rem;">
+              <strong style="color:var(--wiki-accent); font-size:0.95rem;">BenchBear & AI Documentation Hub Available</strong>
+              <span class="muted" style="font-size:0.82rem;">Set up BenchBear for your repositories, or skip it. You can change this later in Settings.</span>
+            </div>
+            <div class="row-inline" style="gap:0.5rem;">
+              <button type="button" id="banner-open-wizard-btn" class="btn btn--sm btn--primary">Set Up Wiki</button>
+              <button type="button" id="banner-skip-wizard-btn" class="btn btn--sm">Skip for Now</button>
+            </div>
+          </div>`
+        : ""
+    }
+    ${
+      cfg.whitelist.length === 0
+        ? `<div class="stage-alert">
+            <span>No whitelisted directories configured. Add a project in Settings to start a conversation. ${renderCharterChip(2, "Human control")}</span>
+            <button type="button" class="btn btn--sm" data-nav="settings">Open Settings</button>
+          </div>`
+        : ""
+    }
+  `;
+}
+
+/// Details for the status line: services, project, task and notices.
+function renderStatusDetails(): string {
+  if (!state.statusDetailsOpen) return "";
+  const cfg = state.config!;
+  const h = state.health;
+  const task = state.currentTask;
+  const activeEntry = cfg.whitelist.find((w) => w.path === cfg.active_project);
+  const grant = activeEntry?.level ?? h?.active_project_grant ?? "NONE";
   const lumoNeedsReauth = Boolean(state.lumoAuthStatus?.tamer_found && !state.lumoAuthStatus.authenticated);
-  const ollamaDot = h.ollama_reachable ? "status-dot is-ok" : "status-dot is-bad";
-  const modelsLoaded = h.ollama_models.length;
-  const modelsDot = modelsLoaded > 0 ? "status-dot is-ok" : "status-dot is-warn";
-  const projDot = h.active_project ? "status-dot is-ok" : "status-dot is-warn";
+  const pending = task?.action_cards.filter((c) => c.status === "pending_approval").length ?? 0;
+  const approved = task?.action_cards.filter((c) => c.status === "auto_executed_grant" || c.status === "approved").length ?? 0;
+  const blocked = task?.action_cards.filter((c) => c.status === "denied").length ?? 0;
+  const taskState = task
+    ? taskIsRunning()
+      ? "Running"
+      : task.failed_stage
+      ? "Failed"
+      : task.deferred
+      ? "Deferred"
+      : "Finished"
+    : "";
 
   return `
-    <div class="health-strip" role="status" aria-label="System Health">
-      <span class="health-item">
-        <span class="${bridgeDot}"></span>
-        <span>Lumo Bridge (${escapeHtml(cfg.cloud_model)}): <strong>${
-          h.bridge_reachable ? "Online" : "Bridge Offline"
-        }</strong></span>
+    <div class="status-details">
+      <div class="status-details__grid">
+        <section class="status-details__card">
+          <h3 class="status-details__title">Cloud</h3>
+          <div class="status-details__row">
+            <span class="${h?.bridge_reachable ? "status-dot is-ok" : "status-dot is-bad"}"></span>
+            <span>${h?.bridge_reachable ? "Online" : "Offline"}</span>
+            <span class="mono muted">${escapeHtml(cfg.cloud_model)}</span>
+          </div>
+          <div class="status-details__row">
+            ${
+              !h?.bridge_reachable && lumoNeedsReauth
+                ? `<span class="badge badge--bad">Needs re-auth</span>
+                   <button type="button" id="health-reauth-lumo-btn" class="btn btn--sm">Re-auth Lumo</button>`
+                : !h?.bridge_reachable
+                ? `<button type="button" id="start-bridge-btn" class="btn btn--accent btn--sm" ${
+                    state.startingBridge ? "disabled" : ""
+                  }>${state.startingBridge ? "Starting lumo-tamer..." : "Start Bridge"}</button>`
+                : `<button type="button" id="stop-bridge-btn" class="btn btn--sm" ${
+                    state.stoppingBridge ? "disabled" : ""
+                  }>${state.stoppingBridge ? "Stopping..." : "Stop Bridge"}</button>`
+            }
+          </div>
+        </section>
+
+        <section class="status-details__card">
+          <h3 class="status-details__title">Local</h3>
+          <div class="status-details__row">
+            <span class="${h?.ollama_reachable ? "status-dot is-ok" : "status-dot is-bad"}"></span>
+            <span>Ollama ${h?.ollama_reachable ? "online" : "offline"}</span>
+          </div>
+          <div class="status-details__row mono">${
+            h && h.ollama_models.length > 0
+              ? escapeHtml(h.ollama_models.slice(0, 4).join(", "))
+              : "No models detected"
+          }</div>
+        </section>
+
+        <section class="status-details__card">
+          <h3 class="status-details__title">Project</h3>
+          <div class="status-details__row mono status-details__path">${escapeHtml(
+            cfg.active_project ?? "No project selected"
+          )}</div>
+          <div class="status-details__row">
+            <span class="badge">${escapeHtml(grant)}</span>
+            <span class="muted">${cfg.whitelist.length} project(s) in the workspace</span>
+            ${
+              cfg.active_project && cfg.wiki_enabled !== false
+                ? `<button type="button" class="btn btn--sm quick-wiki-btn" title="View this project in BenchBear">Wiki</button>`
+                : ""
+            }
+          </div>
+        </section>
+
+        <section class="status-details__card">
+          <h3 class="status-details__title">Task</h3>
+          ${
+            task
+              ? `<div class="status-details__row"><strong>${escapeHtml(
+                  truncate(taskTitle(task), 90)
+                )}</strong></div>
+                 <div class="status-details__row">
+                   <span class="badge ${taskState === "Running" ? "badge--accent" : taskState === "Failed" ? "badge--bad" : taskState === "Deferred" ? "badge--warn" : "badge--ok"}">${taskState}</span>
+                   ${pending > 0 ? `<span class="badge badge--warn">${pending} waiting</span>` : ""}
+                   ${approved > 0 ? `<span class="badge badge--ok">${approved} approved</span>` : ""}
+                   ${blocked > 0 ? `<span class="badge badge--accent">${blocked} blocked</span>` : ""}
+                 </div>
+                 <div class="status-details__row">
+                   <button type="button" id="copy-task-transcript-btn" class="btn btn--sm">Copy task</button>
+                   <button type="button" id="view-current-run-log-btn" class="btn btn--sm" data-task-id="${escapeHtml(
+                     task.task_id
+                   )}">Run log</button>
+                   ${
+                     task.failed_stage || task.deferred
+                       ? `<button type="button" id="wb-dismiss-error-btn" class="btn btn--sm">Dismiss</button>`
+                       : ""
+                   }
+                 </div>`
+              : `<div class="status-details__row muted">No task is open.</div>`
+          }
+        </section>
+      </div>
+
+      <div class="status-details__actions">
+        <button type="button" id="refresh-health-btn" class="btn btn--sm">Refresh health</button>
+        <span class="muted">${state.cruiseControl ? "Cruise Control is ON" : "Manual approval"}${
+          cfg.dry_run ? " · Dry-run is ON" : ""
+        }</span>
+      </div>
+
+      ${renderStatusNotices()}
+    </div>`;
+}
+
+/// One line for project, task, services and notices. Detail is one click away.
+function renderStatusLine(): string {
+  const cfg = state.config;
+  const h = state.health;
+  if (!cfg) return "";
+  const task = state.currentTask;
+  const serviceDot = (reachable: boolean | undefined, badClass: "is-bad" | "is-warn" = "is-bad") =>
+    reachable === undefined
+      ? "status-dot is-warn"
+      : reachable
+      ? "status-dot is-ok"
+      : `status-dot ${badClass}`;
+  const notices = statusNotices();
+  const worst = notices.some((n) => n.tone === "error")
+    ? "error"
+    : notices.some((n) => n.tone === "warn")
+    ? "warn"
+    : "info";
+  const projectName = cfg.active_project?.split("/").filter(Boolean).pop() ?? "No project";
+  const grant =
+    cfg.whitelist.find((w) => w.path === cfg.active_project)?.level ?? h?.active_project_grant ?? "";
+  const taskState = task
+    ? taskIsRunning()
+      ? "Running"
+      : task.failed_stage
+      ? "Failed"
+      : task.deferred
+      ? "Deferred"
+      : "Finished"
+    : "";
+  const taskBadgeClass =
+    taskState === "Running"
+      ? "badge--accent"
+      : taskState === "Failed"
+      ? "badge--bad"
+      : taskState === "Deferred"
+      ? "badge--warn"
+      : "badge--ok";
+
+  return `
+    <div class="status-line" role="status" aria-label="Kodiak status">
+      <div class="status-line__group">
+        <span class="status-item" title="Cloud planner: ${h ? (h.bridge_reachable ? "online" : "offline") : "status unknown"}">
+          <span class="${serviceDot(h?.bridge_reachable)}"></span>
+          <span>Cloud</span>
+        </span>
+        <span class="status-item" title="Local models: ${h ? (h.ollama_reachable ? "online" : "offline") : "status unknown"}">
+          <span class="${serviceDot(h?.ollama_reachable)}"></span>
+          <span>Local</span>
+        </span>
         ${
-          !h.bridge_reachable && lumoNeedsReauth
-            ? `<span class="badge badge--bad">Needs Re-auth</span>
-               <button type="button" id="health-reauth-lumo-btn" class="btn btn--sm">Re-auth Lumo</button>`
-            : !h.bridge_reachable
-              ? `<button type="button" id="start-bridge-btn" class="btn btn--accent btn--sm" ${
-                  state.startingBridge ? "disabled" : ""
-                }>${state.startingBridge ? "Starting lumo-tamer..." : "Start Bridge"}</button>`
-              : `<button type="button" id="stop-bridge-btn" class="btn btn--sm" ${
-                  state.stoppingBridge ? "disabled" : ""
-                }>${state.stoppingBridge ? "Stopping..." : "Stop Bridge"}</button>`
-        }
-      </span>
-
-      <span class="health-item">
-        <span class="${ollamaDot}"></span>
-        <span>Ollama: <strong>${h.ollama_reachable ? "Online" : "Offline"}</strong></span>
-      </span>
-
-      <span class="health-item">
-        <span class="${modelsDot}"></span>
-        <span>Local Models: <strong>${
-          modelsLoaded > 0 ? escapeHtml(h.ollama_models.slice(0, 3).join(", ")) : "None detected"
-        }</strong></span>
-      </span>
-
-      <span class="health-item">
-        <span class="${projDot}"></span>
-        <span>Active Project: <strong>${escapeHtml(h.active_project ?? "None (configure in Settings)")}</strong></span>
-        ${
-          h.active_project_grant
-            ? `<span class="badge">${escapeHtml(h.active_project_grant)}</span>`
+          cfg.wiki_enabled !== false
+            ? `<span class="status-item" title="BenchBear: ${h ? (h.wiki_reachable ? "live" : "offline") : "status unknown"}">
+                 <span class="${serviceDot(h?.wiki_reachable, "is-warn")}"></span>
+                 <span>Wiki</span>
+               </span>`
             : ""
         }
+      </div>
+
+      <span class="status-line__divider" aria-hidden="true"></span>
+
+      <span class="status-line__project" title="${escapeHtml(cfg.active_project ?? "No project selected")}">
+        <span class="status-line__project-name">${escapeHtml(projectName)}</span>
+        ${grant ? `<span class="badge">${escapeHtml(grant)}</span>` : ""}
+      </span>
+
+      <span class="status-line__task" title="${task ? escapeHtml(task.prompt) : ""}">
         ${
-          h.active_project && cfg.wiki_enabled !== false
-            ? `<button type="button" class="btn btn--sm quick-wiki-btn" title="View or document active project in BenchBear" style="padding:0.15rem 0.5rem; font-size:0.75rem; margin-inline-start:0.35rem;">Wiki</button>`
-            : ""
+          task
+            ? `<span class="status-line__task-title">${escapeHtml(truncate(taskTitle(task), 60))}</span>
+               <span class="badge ${taskBadgeClass}">${taskState}</span>
+               ${state.readOnlyHistorical ? `<span class="badge badge--warn">Saved</span>` : ""}`
+            : `<span class="muted">New conversation</span>`
         }
       </span>
+
+      <span class="status-line__spacer"></span>
+
+      ${cfg.dry_run ? `<span class="badge badge--warn" title="Writes and commands are suppressed">Dry-run</span>` : ""}
+      <button
+        type="button"
+        id="cruise-toggle-btn"
+        class="cruise-switch"
+        aria-pressed="${state.cruiseControl}"
+        title="Session-only switch. OFF queues all writes and commands; ON allows unattended actions permitted by each directory grant."
+      >
+        <span class="cruise-dot"></span>
+        <span>${state.cruiseControl ? "Cruise ON" : "Manual approval"}</span>
+      </button>
 
       ${
-        cfg.wiki_enabled !== false
-          ? `<span class="health-item">
-              <span class="${h.wiki_reachable ? "status-dot is-ok" : "status-dot is-warn"}"></span>
-              <span>BenchBear: <strong>${h.wiki_reachable ? "Live" : "Offline"}</strong></span>
-            </span>`
+        notices.length > 0
+          ? `<button type="button" id="status-notice-btn" class="status-line__notice is-${worst}" title="${escapeHtml(
+              notices.map((n) => n.text).join(" ")
+            )}">
+               <strong>${notices.length}</strong> notice${notices.length === 1 ? "" : "s"}: ${escapeHtml(
+              truncate(notices[0].text, 42)
+            )}
+             </button>`
           : ""
       }
 
-      <div class="health-actions">
-        <button type="button" id="refresh-health-btn" class="btn btn--sm">Refresh Health</button>
-      </div>
+      <button
+        type="button"
+        id="status-details-btn"
+        class="btn btn--sm"
+        aria-expanded="${state.statusDetailsOpen}"
+        title="Show services, project, task and notices"
+      >
+        ${state.statusDetailsOpen ? "Hide details" : "Details"}
+      </button>
     </div>
-  `;
+    ${renderStatusDetails()}`;
 }
 
 function taskIsRunning(): boolean {
@@ -2670,6 +3172,38 @@ function renderComposer(task: TaskRecord | null): string {
         i.status === "verifying"
     );
   const noProject = cfg.whitelist.length === 0;
+  const recipes =
+    isFollowUp || busy || activeTask || !cfg.active_project ? [] : activeProjectRecipes();
+  const idleProject = !isFollowUp && !busy && !activeTask && !noProject && !!cfg.active_project;
+  const suggestion = idleProject ? state.nextStep : null;
+  const suggestionStrip = suggestion
+    ? `<div class="next-step-strip">
+         <span class="next-step-strip__label">Suggested next step</span>
+         <button type="button" class="next-step-chip" data-use-next-step="1" title="${escapeHtml(
+           suggestion.prompt
+         )}">${escapeHtml(suggestion.title)}</button>
+         <span class="muted next-step-strip__source">from ${escapeHtml(suggestion.source)}</span>
+         <button type="button" class="btn btn--sm next-step-strip__rescan" id="next-step-rescan-btn" title="Read the roadmap and TODO files again">Rescan</button>
+       </div>`
+    : "";
+  const recipeStrip =
+    isFollowUp || !cfg.active_project || busy || activeTask
+      ? ""
+      : `<div class="recipe-strip">
+           <span class="recipe-strip__label">Recipes</span>
+           ${recipes
+             .slice(0, 6)
+             .map(
+               (r) =>
+                 `<button type="button" class="recipe-chip" data-use-recipe="${escapeHtml(
+                   r.id
+                 )}" title="${escapeHtml(truncate(r.body, 200))}">${escapeHtml(r.title)}</button>`
+             )
+             .join("")}
+           <button type="button" id="recipe-manage-btn" class="btn btn--sm recipe-strip__manage">${
+             recipes.length ? "Edit recipes" : "+ Add recipe"
+           }</button>
+         </div>`;
 
   const projectPicker = isFollowUp
     ? `<span class="composer-project" title="${escapeHtml(cfg.active_project ?? "")}">${escapeHtml(cfg.active_project ?? "No project")}</span>`
@@ -2691,6 +3225,8 @@ function renderComposer(task: TaskRecord | null): string {
     <section class="composer-dock" aria-label="Message composer">
       <div class="prompt-wrap">
         ${isFollowUp ? "" : renderMentionPicker()}
+        ${suggestionStrip}
+        ${recipeStrip}
         ${input}
       </div>
       <div class="composer-bar">
@@ -2732,6 +3268,57 @@ function renderComposer(task: TaskRecord | null): string {
   `;
 }
 
+/// Shown when undo stops because a file changed after the task wrote it.
+function renderUndoConflictBanner(): string {
+  const pending = state.undoConflicts;
+  if (!pending || state.currentTask?.task_id !== pending.taskId) return "";
+  const oneFile = !!pending.targetPath;
+  const headline = oneFile
+    ? `Revert stopped: ${pending.targetPath} changed after this task.`
+    : `Undo stopped: ${pending.files.length} file${
+        pending.files.length === 1 ? "" : "s"
+      } changed after this task.`;
+  const explain = oneFile
+    ? "Kodiak found newer content in this file, or cannot prove it still matches what the task wrote. Reverting would erase that newer work."
+    : "Kodiak found newer content in these files, or cannot prove they still match what the task wrote. Undo would erase that newer work.";
+  const shown = pending.files
+    .slice(0, 6)
+    .map(
+      (path) => `<li class="what-changed__file"><span class="what-changed__path">${escapeHtml(
+        path
+      )}</span></li>`
+    )
+    .join("");
+  const more =
+    pending.files.length > 6
+      ? `<li class="what-changed__file"><span class="muted">and ${
+          pending.files.length - 6
+        } more file(s)</span></li>`
+      : "";
+  return `
+    <div class="undo-conflict" role="alert">
+      <div class="undo-conflict__text">
+        <strong>${escapeHtml(headline)}</strong>
+        <span>${escapeHtml(explain)}</span>
+        <ul class="what-changed__files">${shown}${more}</ul>
+      </div>
+      <div class="row-inline">
+        <button type="button" id="undo-cancel-btn" class="btn btn--sm">Keep newer work</button>
+        <button type="button" class="btn btn--sm btn--bad undo-anyway-btn" data-task-id="${escapeHtml(
+          pending.taskId
+        )}" ${
+          pending.targetPath ? `data-file-path="${escapeHtml(pending.targetPath)}"` : ""
+        }>${oneFile ? "Revert anyway" : "Undo anyway"}</button>
+      </div>
+    </div>`;
+}
+
+/// Recipes are memories with the "recipe" tag. They are prompt text, not
+/// reference knowledge, so the Memory views and the palette leave them out.
+function isRecipeMemory(m: MemoryEntry): boolean {
+  return (m.tags ?? []).some((t) => t.toLowerCase() === "recipe");
+}
+
 /// Asks the local model for a five-line recap of one task, or of the newest
 /// tasks when `taskId` is null.
 async function startCatchUp(taskId: string | null): Promise<void> {
@@ -2747,10 +3334,121 @@ async function startCatchUp(taskId: string | null): Promise<void> {
     // The bridge adds "Error: " to some messages. Keep the note short.
     const message = String(err).replace(/^Error:\s*/i, "");
     state.uiBannerError = `Could not make a recap. ${message}`;
+    if (taskId) {
+      state.taskActionNote = { taskId, text: `Could not make a recap. ${message}`, tone: "error" };
+    }
   } finally {
     state.catchUpBusy = false;
     renderApp();
   }
+}
+
+/// Reads the roadmap and TODO files of the active project and offers one open
+/// item as a button. One scan runs per project, until the user picks Rescan.
+async function refreshNextStepSuggestion(force = false): Promise<void> {
+  const project = state.config?.active_project ?? null;
+  if (!project) {
+    state.nextStep = null;
+    state.nextStepProject = null;
+    return;
+  }
+  if (!force && (state.nextStepProject === project || state.nextStepLoading)) return;
+  state.nextStepProject = project;
+  state.nextStepLoading = true;
+  try {
+    const suggestion = await invoke<NextStepSuggestion | null>("suggest_next_step", {
+      projectRoot: project,
+    });
+    if (state.config?.active_project === project) state.nextStep = suggestion;
+  } catch {
+    if (state.config?.active_project === project) state.nextStep = null;
+  } finally {
+    state.nextStepLoading = false;
+    renderApp();
+  }
+}
+
+/// Recipes are memories with the "recipe" tag and the active project scope.
+function activeProjectRecipes(): MemoryEntry[] {
+  const project = state.config?.active_project;
+  if (!project) return [];
+  return state.memories
+    .filter((m) => m.scope === `project:${project}` && m.tags.includes("recipe"))
+    .sort((a, b) => a.title.localeCompare(b.title));
+}
+
+function openRecipesDialog(): void {
+  state.paletteOpen = false;
+  if (!state.config?.active_project) {
+    state.uiBannerError = "Select a project before you add a recipe.";
+    renderApp();
+    return;
+  }
+  state.recipesOpen = true;
+  state.recipeDraft = null;
+  renderApp();
+}
+
+function renderRecipeDialog(): string {
+  // The delete confirmation paints above this dialog, so hide the dialog while
+  // the confirmation is open.
+  if (!state.recipesOpen || state.pendingDeleteMemoryId) return "";
+  const project = state.config?.active_project ?? "";
+  const recipes = activeProjectRecipes();
+  const draft = state.recipeDraft ?? { id: "", name: "", prompt: "" };
+  return `
+    <div class="modal-backdrop" id="recipe-backdrop">
+      <div class="modal-box recipe-dialog" role="dialog" aria-modal="true" aria-labelledby="recipe-dialog-title">
+        <div class="row-between">
+          <h2 id="recipe-dialog-title" class="panel-title">Project recipes</h2>
+          <button type="button" class="btn btn--sm" id="recipe-close-btn">Close</button>
+        </div>
+        <p class="muted" style="font-size:0.8rem;">Short prompts for ${escapeHtml(
+          project.split("/").filter(Boolean).pop() ?? project
+        )}. A click fills the prompt box. It does not send.</p>
+        <div class="recipe-dialog__list">
+          ${
+            recipes.length
+              ? recipes
+                  .map(
+                    (r) => `
+            <div class="recipe-row">
+              <div class="recipe-row__text">
+                <strong>${escapeHtml(r.title)}</strong>
+                <span class="muted">${escapeHtml(truncate(r.body, 90))}</span>
+              </div>
+              <div class="row-inline">
+                <button type="button" class="btn btn--sm" data-edit-recipe="${escapeHtml(
+                  r.id
+                )}">Edit</button>
+                <button type="button" class="btn btn--sm" data-remove-recipe="${escapeHtml(
+                  r.id
+                )}">Remove</button>
+              </div>
+            </div>`
+                  )
+                  .join("")
+              : `<p class="muted" style="font-size:0.8rem;">No recipes yet. Add the first one below.</p>`
+          }
+        </div>
+        <div class="recipe-dialog__form">
+          <label class="form-label" for="recipe-name-input">Name</label>
+          <input type="text" id="recipe-name-input" class="form-input" value="${escapeHtml(
+            draft.name
+          )}" placeholder="Run the tests" />
+          <label class="form-label" for="recipe-prompt-input">Prompt</label>
+          <textarea id="recipe-prompt-input" class="form-textarea" rows="3" placeholder="Run the test suite and fix failures. Do not change unrelated code.">${escapeHtml(
+            draft.prompt
+          )}</textarea>
+          <div class="recipe-dialog__actions">
+            <button type="button" class="btn btn--primary" id="recipe-save-btn">${
+              draft.id ? "Save changes" : "Save recipe"
+            }</button>
+            <button type="button" class="btn" id="recipe-clear-btn">Clear</button>
+          </div>
+        </div>
+      </div>
+    </div>`;
 }
 
 /// Five plain lines from the local model: a recap of one task or the session.
@@ -2779,152 +3477,13 @@ function renderCatchUpCard(): string {
 
 function renderWorkbenchTab(): string {
   const cfg = state.config!;
-  const h = state.health;
   const task = state.currentTask;
 
-  const activeEntry = cfg.whitelist.find((w) => w.path === cfg.active_project);
-  const activeGrant = activeEntry?.level ?? (h?.active_project_grant ?? "NONE");
-  let grantBadgeClass = "badge--neutral";
-  if (activeGrant === "READ") grantBadgeClass = "badge--neutral";
-  else if (activeGrant === "CREATE") grantBadgeClass = "badge--ok";
-  else if (activeGrant === "BUILD") grantBadgeClass = "badge--warn";
-  else if (activeGrant === "AUTONOMOUS") grantBadgeClass = "badge--bad";
-
-  const postureText = cfg.dry_run
-    ? `Dry-Run Mode (Zero Writes) — ${cfg.whitelist.length} dirs in whitelist`
-    : state.cruiseControl
-    ? `Cruise: ${cfg.whitelist.length} dirs granted`
-    : "Manual approval";
-
-  const autoCount =
-    task?.action_cards.filter((c) => c.status === "auto_executed_grant").length ?? 0;
-  const queuedCount =
-    task?.action_cards.filter((c) => c.status === "pending_approval").length ?? 0;
-  const deniedCount = task?.action_cards.filter((c) => c.status === "denied").length ?? 0;
-  const countChips = [
-    autoCount > 0 ? `<span class="badge badge--ok">${autoCount} approved</span>` : "",
-    queuedCount > 0 ? `<span class="badge badge--warn">${queuedCount} waiting</span>` : "",
-    deniedCount > 0 ? `<span class="badge badge--accent">${deniedCount} blocked</span>` : "",
-  ].join("");
-
   return `
-    <header class="conversation-header">
-      <div class="conversation-header__main">
-        <div class="conversation-header__row">
-          <span class="conversation-project" title="${escapeHtml(cfg.active_project ?? "")}">${escapeHtml(cfg.active_project ?? "No project selected")}</span>
-          <span class="badge ${grantBadgeClass}">${escapeHtml(activeGrant)}</span>
-          <span class="badge ${state.readOnlyHistorical ? "badge--warn" : "badge--ok"}">${state.readOnlyHistorical ? "Saved" : "Live"}</span>
-          ${
-            task
-              ? `<span class="conversation-task-title" title="${escapeHtml(task.prompt)}">${escapeHtml(truncate(task.prompt, 96))}</span>
-                 ${
-                   taskIsRunning()
-                     ? `<span class="badge badge--accent">Running</span>`
-                     : task.failed_stage
-                     ? `<span class="badge badge--bad">Failed</span>`
-                     : task.deferred
-                     ? `<span class="badge badge--warn">Deferred</span>`
-                     : `<span class="badge badge--ok">Finished</span>`
-                 }`
-              : `<span class="conversation-task-title is-muted">New conversation</span>`
-          }
-        </div>
-        <div class="conversation-header__row conversation-header__meta">
-          <span class="conversation-posture">${escapeHtml(postureText)}</span>
-          ${countChips}
-        </div>
-      </div>
-      <div class="conversation-header__actions">
-        ${
-          task && (task.failed_stage || task.deferred)
-            ? `<button type="button" id="wb-dismiss-error-btn" class="btn btn--sm">Dismiss</button>`
-            : ""
-        }
-        ${
-          cfg.active_project && cfg.wiki_enabled !== false
-            ? `<button type="button" class="btn btn--sm quick-wiki-btn" title="View or document this project in BenchBear">Wiki</button>`
-            : ""
-        }
-      </div>
-    </header>
-    ${
-      state.uiBannerError
-        ? `<div class="stage-alert">
-            <span><strong>Error:</strong> ${escapeHtml(state.uiBannerError)}</span>
-            <button type="button" id="dismiss-error-btn" class="btn btn--sm">Dismiss</button>
-          </div>`
-        : ""
-    }
-    ${
-      state.uiBannerInfo
-        ? `<div class="posture-banner is-cruise">
-            <span>${escapeHtml(state.uiBannerInfo)}</span>
-            <button type="button" id="dismiss-info-btn" class="btn btn--sm">Dismiss</button>
-          </div>`
-        : ""
-    }
-    ${
-      state.updateCheck?.update_available &&
-      !state.updateBannerDismissed &&
-      cfg.skipped_update_version !== state.updateCheck.latest_version
-        ? `<div class="posture-banner is-cruise" style="justify-content:space-between; flex-wrap:wrap; gap:0.5rem;">
-            <span><strong>Update Available:</strong> Kodiak v${escapeHtml(state.updateCheck.latest_version)} is on GitHub Releases (running v${escapeHtml(state.updateCheck.current_version)}).</span>
-            <div class="row-inline" style="gap:0.4rem;">
-              <button type="button" id="banner-view-update-btn" class="btn btn--sm btn--primary">View Update</button>
-              <button type="button" id="banner-skip-update-btn" class="btn btn--sm">Skip v${escapeHtml(state.updateCheck.latest_version)}</button>
-              <button type="button" id="banner-dismiss-update-btn" class="btn btn--sm">Dismiss</button>
-            </div>
-          </div>`
-        : ""
-    }
-    ${
-      state.lumoAuthStatus &&
-      state.lumoAuthStatus.tamer_found &&
-      !state.lumoAuthStatus.authenticated &&
-      !state.lumoAuthBannerDismissed
-        ? `<div class="stage-alert" style="justify-content:space-between; flex-wrap:wrap; gap:0.5rem;">
-            <span><strong>Lumo Bridge Authentication Needed:</strong> ${escapeHtml(
-              state.lumoAuthStatus.status_text.replace(/\s+/g, " ").trim()
-            )}. lumo-tamer has been stopped to prevent background retries.</span>
-            <div class="row-inline" style="gap:0.4rem;">
-              <button type="button" id="banner-reauth-lumo-btn" class="btn btn--sm btn--primary">Re-auth Lumo</button>
-              <button type="button" id="dismiss-lumo-auth-banner-btn" class="btn btn--sm">Dismiss</button>
-            </div>
-          </div>`
-        : ""
-    }
-    ${
-      !cfg.wiki_configured
-        ? `<div class="stage-alert" style="background:var(--wiki-surface); border:1px solid var(--wiki-accent); border-radius:var(--wiki-radius-sm); padding:0.75rem 1rem; margin-block-end:1rem; display:flex; justify-content:space-between; align-items:center; gap:1rem; flex-wrap:wrap;">
-            <div style="display:flex; flex-direction:column; gap:0.25rem;">
-              <strong style="color:var(--wiki-accent); font-size:0.95rem;">BenchBear & AI Documentation Hub Available</strong>
-              <span class="muted" style="font-size:0.82rem;">Would you like to set up BenchBear for your repositories or skip it? You can always change this in Settings.</span>
-            </div>
-            <div class="row-inline" style="gap:0.5rem;">
-              <button type="button" id="banner-open-wizard-btn" class="btn btn--sm btn--primary">Set Up Wiki</button>
-              <button type="button" id="banner-skip-wizard-btn" class="btn btn--sm">Skip for Now</button>
-            </div>
-          </div>`
-        : ""
-    }
-
-    ${
-      cfg.whitelist.length === 0
-        ? `<div class="stage-alert">
-            <span>No whitelisted directories configured. Add a project in Settings to start a conversation. ${renderCharterChip(2, "Human control")}</span>
-            <button type="button" class="btn btn--sm" data-nav="settings">Open Settings</button>
-          </div>`
-        : ""
-    }
-    ${
-      !h?.bridge_reachable
-        ? `<div class="stage-alert">
-            <span>Cloud planning is offline. Start the local bridge to plan in the cloud. ${renderCharterChip(1, "Local first")}</span>
-            <button type="button" id="start-bridge-inline-btn" class="btn btn--sm">Start bridge</button>
-          </div>`
-        : ""
-    }
+    ${renderSetupChecklist()}
+    ${renderUndoConflictBanner()}
     ${renderMissionStrip()}
+    ${renderCatchUpCard()}
     ${
       task
         ? renderTaskResults(task)
@@ -2950,34 +3509,123 @@ function renderWorkbenchTab(): string {
             }
           </section>`
     }
-    ${task && state.readOnlyHistorical ? renderTaskJournalRefs(task) : ""}
-    ${renderCatchUpCard()}
     ${renderComposer(task)}
   `;
 }
 
-function renderTaskJournalRefs(task: TaskRecord): string {
-  const entries = state.journal.filter((j) => j.task_id === task.task_id);
-  return `
-    <section class="panel-card">
-      <div class="panel-header">
-        <h2 class="panel-title">Journal References</h2>
-        <span class="muted">${entries.length} entr${entries.length === 1 ? "y" : "ies"} in <code>${escapeHtml(task.journal_path)}</code></span>
-      </div>
-      ${
-        entries.length === 0
-          ? `<p class="muted">No recent journal entries for this task.</p>`
-          : `<div class="queue-grid">${entries
-              .map(
-                (j) => `<div class="row-inline mono" style="font-size:0.78rem;">
-                  <span class="badge badge--neutral">${escapeHtml(j.decision)}</span>
-                  <span>${escapeHtml(j.target_path)}</span>
-                  <span class="muted">— ${escapeHtml(j.reason)}</span>
-                  <span class="muted">${escapeHtml(j.timestamp.slice(0, 19))}</span>
-                </div>`
-              )
-              .join("")}</div>`
+function journalTime(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return iso.slice(11, 16);
+  return date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
+}
+
+/// One journal entry as one plain sentence. This reads `journal.jsonl`; it does
+/// not change it or add a second audit store.
+function journalSentenceHtml(entry: JournalEntry): string {
+  const time = `<time class="journal-time" datetime="${escapeHtml(
+    entry.timestamp
+  )}">${escapeHtml(journalTime(entry.timestamp))}</time>`;
+  const pathHtml = entry.target_path
+    ? `<code>${escapeHtml(truncate(entry.target_path, 90))}</code>`
+    : "a file";
+  const reason = escapeHtml(truncate(entry.reason?.trim() ?? "", 160));
+
+  switch (entry.decision) {
+    case "accepted":
+      return `${time} You approved a change to ${pathHtml}.`;
+    case "grant_auto_executed":
+      return `${time} Kodiak applied a change to ${pathHtml} under the project grant.`;
+    case "queued_for_approval":
+      return `${time} Kodiak asked you to review a change to ${pathHtml}.`;
+    case "denied": {
+      const dotfile = entry.reason.match(/modifying dotfile '([^']+)' is prohibited/i);
+      if (dotfile) {
+        return `${time} The safety rule blocked ${pathHtml}. "${escapeHtml(
+          dotfile[1]
+        )}" is a protected dotfile.`;
       }
+      if (/access to protected path/i.test(entry.reason)) {
+        return `${time} The safety rule blocked ${pathHtml}. It is a protected system path.`;
+      }
+      return `${time} The safety rule blocked a change to ${pathHtml}.`;
+    }
+    case "rejected":
+      return `${time} You rejected a change to ${pathHtml}.`;
+    case "dry_run_suppressed":
+      return `${time} Dry run: Kodiak did not write ${pathHtml}.`;
+    case "request_granted":
+      return `${time} You gave Kodiak access to ${pathHtml}.`;
+    case "request_declined":
+      return `${time} You declined access to ${pathHtml}.`;
+    case "plan_approved":
+      return `${time} You approved the plan.`;
+    case "plan_discarded":
+      return `${time} You discarded the plan.`;
+    case "undo_applied":
+      return `${time} You undid the changes from this task.`;
+    case "history_deleted":
+      return `${time} You deleted a task from history. Project files did not change.`;
+    case "memory_deleted":
+      return `${time} You deleted a memory entry.`;
+    case "memory_cleaned":
+      return `${time} Kodiak removed an expired memory entry.`;
+    case "user_override":
+      return `${time} You marked ${pathHtml} as your own file.`;
+    case "cloud_probe":
+      return `${time} Kodiak checked the cloud bridge.`;
+    case "update_check":
+      return `${time} Kodiak checked for a new version.`;
+    case "update_downloaded":
+      return `${time} Kodiak downloaded an update.`;
+    case "verification_result": {
+      const verdict = entry.reason.match(/verdict=([^,]+)/i)?.[1] ?? "done";
+      return `${time} Kodiak checked the result: ${escapeHtml(verdict.trim())}.`;
+    }
+    case "stage_provider": {
+      const provider = entry.reason.match(/provider=([^,\s]+)/)?.[1];
+      const stage = entry.reason.match(/stage=([^,\s]+)/)?.[1];
+      if (provider) {
+        return `${time} Kodiak ${stage === "verify" ? "checked the result" : "planned this task"} with ${escapeHtml(
+          provider
+        )}.`;
+      }
+      return `${time} Kodiak chose a cloud provider.`;
+    }
+    case "cascade_attempt":
+      return `${time} A cloud provider did not answer. Kodiak tried the next one.`;
+    default: {
+      const label = entry.decision.replace(/_/g, " ");
+      return `${time} ${escapeHtml(label.charAt(0).toUpperCase() + label.slice(1))}${
+        reason ? `: ${reason}` : ""
+      }.`;
+    }
+  }
+}
+
+function renderJournalSentences(entries: JournalEntry[]): string {
+  let lastDay = "";
+  return entries
+    .map((entry) => {
+      const day = dayLabel(entry.timestamp);
+      const dayHead = day !== lastDay ? `<li class="journal-day">${escapeHtml(day)}</li>` : "";
+      lastDay = day;
+      return `${dayHead}<li class="journal-sentence">${journalSentenceHtml(entry)}</li>`;
+    })
+    .join("");
+}
+
+function renderTaskJournalTrail(task: TaskRecord): string {
+  const entries = state.journal.filter((j) => j.task_id === task.task_id);
+  if (entries.length === 0) return "";
+  return `
+    <section class="journal-trail" aria-label="Task history">
+      <div class="row-between">
+        <h3 class="journal-trail__title">History</h3>
+        <span class="muted" style="font-size:0.76rem;">${entries.length} recent entr${
+    entries.length === 1 ? "y" : "ies"
+  } from journal.jsonl</span>
+      </div>
+      <ol class="journal-list">${renderJournalSentences(entries)}</ol>
     </section>`;
 }
 
@@ -3079,6 +3727,7 @@ function renderMentionPicker(): string {
   if (state.mentionQuery === null) return "";
   const q = state.mentionQuery.toLowerCase();
   const filtered = state.memories.filter((m) => {
+    if (isRecipeMemory(m)) return false;
     // Project scope check
     if (m.scope.startsWith("project:") && state.config?.active_project) {
       const proj = m.scope.slice(8).trim().toLowerCase();
@@ -3196,6 +3845,7 @@ function renderSidebar(): string {
   // Visible memories based on active project scope
   const activeProj = cfg?.active_project?.toLowerCase() ?? "";
   const visibleMemories = state.memories.filter((m) => {
+    if (isRecipeMemory(m)) return false;
     if (m.scope === "global" || !m.scope.startsWith("project:")) return true;
     const p = m.scope.slice(8).trim().toLowerCase();
     return activeProj.includes(p) || p.includes(activeProj);
@@ -3335,6 +3985,7 @@ function renderSidebar(): string {
     ${renderDeleteMemoryModal()}
     ${renderMemoryViewModal()}
     ${renderMemoryEditModal()}
+    ${renderRecipeDialog()}
     ${renderWikiAiModal()}
   `;
 }
@@ -3346,11 +3997,6 @@ function renderDeleteTaskModal(): string {
       <strong>Delete this task from history?</strong>
       <span class="muted">Only the history record is removed (and logged to the journal). Project files are never touched.</span>
       <div class="row-inline">
-        ${
-          activeProjectPendingCount() > 0
-            ? `<button type="button" id="project-approvals-btn" class="btn btn--sm" title="Review every pending card in this project">Approvals ${activeProjectPendingCount()}</button>`
-            : ""
-        }
         <button type="button" class="btn btn--sm" id="delete-cancel-btn">Cancel</button>
         <button type="button" class="btn btn--sm btn--primary" id="delete-confirm-btn">Delete</button>
       </div>
@@ -3364,11 +4010,6 @@ function renderDeleteMemoryModal(): string {
       <strong>Delete memory @${escapeHtml(state.pendingDeleteMemoryId)}?</strong>
       <span class="muted">The markdown file in ~/.local/share/kodiak/memory/ will be removed. Project files and task history are never touched.</span>
       <div class="row-inline">
-        ${
-          activeProjectPendingCount() > 0
-            ? `<button type="button" id="project-approvals-btn" class="btn btn--sm" title="Review every pending card in this project">Approvals ${activeProjectPendingCount()}</button>`
-            : ""
-        }
         <button type="button" class="btn btn--sm" id="delete-mem-cancel-btn">Cancel</button>
         <button type="button" class="btn btn--sm btn--primary" id="delete-mem-confirm-btn">Delete</button>
       </div>
@@ -3586,6 +4227,87 @@ function renderResolvedChoiceCards(task: TaskRecord): string {
     .join("");
 }
 
+/// Pending cards that a file group can hold: writes and folder creates.
+function isPendingWriteCard(card: ActionCard): boolean {
+  if (card.status !== "pending_approval") return false;
+  return (
+    card.action_class === "create" ||
+    card.action_class === "overwrite" ||
+    card.action_class === "mkdir"
+  );
+}
+
+/// Groups pending write cards per file and puts one approval button on each
+/// file. Other cards stay in the normal list.
+function renderActiveRoundCards(
+  task: TaskRecord,
+  cards: ActionCard[],
+  planStepIds: Set<number>
+): string {
+  const groups = new Map<string, ActionCard[]>();
+  const rest: ActionCard[] = [];
+  for (const card of cards) {
+    const path = (card.target_path ?? "").trim();
+    if (isPendingWriteCard(card) && path && path !== ".") {
+      const list = groups.get(path) ?? [];
+      list.push(card);
+      groups.set(path, list);
+    } else {
+      rest.push(card);
+    }
+  }
+
+  const parts: string[] = [];
+  // One task-level button, but only when more than one file waits. The count
+  // comes from the same Rust groups as the per-file buttons.
+  if (groups.size > 1) {
+    const taskSafeCount = [...groups.keys()].reduce((sum, path) => {
+      const safeIds = state.fileApprovalGroups.find(
+        (g) => g.task_id === task.task_id && g.target_path === path
+      )?.safe_card_ids;
+      return sum + (safeIds?.length ?? 0);
+    }, 0);
+    parts.push(`<div class="file-group-toolbar">
+        <span class="muted">${groups.size} files await approval</span>
+        <button type="button" class="btn btn--sm btn--ok approve-task-btn" data-task-id="${escapeHtml(
+          task.task_id
+        )}" ${taskSafeCount === 0 ? "disabled" : ""}>Approve all safe changes (${taskSafeCount})</button>
+      </div>`);
+  }
+  for (const [path, groupCards] of groups) {
+    // The count comes from Rust, which also picks the cards the command applies.
+    const safeIds = new Set(
+      state.fileApprovalGroups.find((g) => g.task_id === task.task_id && g.target_path === path)
+        ?.safe_card_ids ?? []
+    );
+    const safeCount = groupCards.filter((card) => safeIds.has(card.card_id)).length;
+    const label =
+      safeCount > 0
+        ? `Approve all safe changes in this file (${safeCount})`
+        : "No safe changes to approve";
+    parts.push(`<section class="file-group">
+        <div class="file-group__head">
+          <span class="mono">${escapeHtml(path)}</span>
+          <span class="badge badge--neutral">${groupCards.length} awaiting approval</span>
+          <button type="button" class="btn btn--sm btn--ok approve-file-btn" data-task-id="${escapeHtml(
+            task.task_id
+          )}" data-file-path="${escapeHtml(path)}" ${safeCount === 0 ? "disabled" : ""}>${label}</button>
+        </div>
+        <div class="queue-grid">
+          ${groupCards.map((card) => renderActionCardMarkup(task, card, planStepIds, true)).join("")}
+        </div>
+      </section>`);
+  }
+  if (rest.length > 0) {
+    parts.push(
+      `<div class="queue-grid">${rest
+        .map((card) => renderActionCardMarkup(task, card, planStepIds, true))
+        .join("")}</div>`
+    );
+  }
+  return parts.join("");
+}
+
 function renderActionCardMarkup(
   task: TaskRecord,
   card: ActionCard,
@@ -3671,6 +4393,16 @@ function renderActionCardMarkup(
           ? `<div class="request-field request-field--provided"><strong>Provided Info:</strong> ${escapeHtml(card.user_provided_info)}</div>`
           : ""
       }
+      ${(() => {
+        const plain = plainBlockReason(card, state.config?.destructive_diff_threshold ?? 0.4);
+        return plain
+          ? `<div class="card-block-reason card-block-reason--${plain.kind}" title="${escapeHtml(
+              card.decision_reason
+            )}"><strong>${plain.kind === "blocked" ? "Blocked" : "Needs review"}:</strong> ${escapeHtml(
+              plain.text
+            )}</div>`
+          : "";
+      })()}
       <p class="muted" style="margin:0; font-size:0.8rem;">
         ${escapeHtml(card.decision_reason)}
       </p>
@@ -4100,11 +4832,11 @@ function renderConversationTurn(
       ${
         turn.action_cards.length > 0
           ? isActiveRound
-            ? `<div class="queue-grid">
-                ${turn.action_cards
-                  .map((card) => renderActionCardMarkup(task, card, planStepIds, true))
-                  .join("")}
-              </div>`
+            ? `<div class="queue-grid">${renderActiveRoundCards(
+                task,
+                turn.action_cards,
+                planStepIds
+              )}</div>`
             : `<details class="turn-details">
                 <summary>Action Audit Cards (${turn.action_cards.length})</summary>
                 <div class="queue-grid">
@@ -4180,6 +4912,658 @@ function renderConversationTurn(
       }
     </div>
   `;
+}
+
+function diffLineCounts(diff: string): { added: number; removed: number } {
+  let added = 0;
+  let removed = 0;
+  for (const line of diff.split("\n")) {
+    if (line.startsWith("+++") || line.startsWith("---")) continue;
+    if (line.startsWith("+")) added++;
+    else if (line.startsWith("-")) removed++;
+  }
+  return { added, removed };
+}
+
+/// One block that answers "what did this task do to my files?".
+function renderWhatChanged(task: TaskRecord): string {
+  const seen = new Set<string>();
+  const cards: ActionCard[] = [];
+  const add = (card: ActionCard) => {
+    if (!seen.has(card.card_id)) {
+      seen.add(card.card_id);
+      cards.push(card);
+    }
+  };
+  (task.rounds ?? []).forEach((round) => round.action_cards.forEach(add));
+  task.action_cards.forEach(add);
+
+  const writes = cards.filter(
+    (c) =>
+      (c.action_class === "create" || c.action_class === "overwrite") &&
+      (c.status === "approved" || c.status === "auto_executed_grant" || c.status === "reverted")
+  );
+  if (writes.length === 0) return "";
+
+  const commands = cards.filter(
+    (c) =>
+      c.action_class === "execute" &&
+      (c.status === "approved" || c.status === "auto_executed_grant")
+  );
+  const reverted = writes.filter((c) => c.status === "reverted").length;
+  const allReverted = reverted === writes.length;
+
+  let added = 0;
+  let removed = 0;
+  for (const card of writes) {
+    const delta = diffLineCounts(card.diff_or_command);
+    added += delta.added;
+    removed += delta.removed;
+  }
+
+  // A task can write one file in two rounds, so the revert button goes on the
+  // first row for each path.
+  const canRevertFile = state.undoTaskIds.has(task.task_id);
+  const revertedPaths = new Set<string>();
+  const rows = writes
+    .slice(0, 8)
+    .map((card) => {
+      const delta = diffLineCounts(card.diff_or_command);
+      const label = card.action_class === "create" ? "New" : "Changed";
+      const isReverted = card.status === "reverted";
+      const showRevert = canRevertFile && !isReverted && !revertedPaths.has(card.target_path);
+      revertedPaths.add(card.target_path);
+      return `<li class="what-changed__file">
+        <span class="badge ${isReverted ? "badge--warn" : "badge--ok"}">${isReverted ? "Reverted" : label}</span>
+        <span class="what-changed__path">${escapeHtml(card.target_path)}</span>
+        <span class="what-changed__delta"><span class="is-added">+${delta.added}</span> <span class="is-removed">-${delta.removed}</span></span>
+        ${
+          showRevert
+            ? `<button type="button" class="btn btn--sm revert-file-btn" data-task-id="${escapeHtml(
+                task.task_id
+              )}" data-file-path="${escapeHtml(
+                card.target_path
+              )}" title="Put back the saved copy of this file only">Revert this file</button>`
+            : ""
+        }
+      </li>`;
+    })
+    .join("");
+
+  const more =
+    writes.length > 8
+      ? `<li class="what-changed__file"><span class="muted">and ${writes.length - 8} more file(s)</span></li>`
+      : "";
+
+  const verdict = task.verification?.verdict;
+  const verdictHtml = verdict
+    ? `<span class="badge ${
+        verdict === "pass" ? "badge--ok" : verdict === "fail" ? "badge--bad" : "badge--warn"
+      }">Check: ${escapeHtml(verdict.toUpperCase())}</span>`
+    : "";
+
+  // Older tasks have no saved copies, so they must not show a button that fails.
+  const canUndo = !allReverted && state.undoTaskIds.has(task.task_id);
+  const undoBtn = canUndo
+    ? `<button type="button" class="btn btn--sm undo-task-btn" data-task-id="${escapeHtml(
+        task.task_id
+      )}" title="Put back the saved copies and remove files this task created">Undo this task</button>`
+    : "";
+
+  const commandNote =
+    commands.length > 0
+      ? `<span class="what-changed__note">${commands.length} command${
+          commands.length === 1 ? "" : "s"
+        } ran. Commands are not undone.</span>`
+      : "";
+
+  return `
+    <section class="panel-card what-changed" aria-label="What changed">
+      <div class="panel-header">
+        <div class="row-inline">
+          <h2 class="panel-title">What changed</h2>
+          ${verdictHtml}
+          ${reverted > 0 ? `<span class="badge badge--warn">${reverted} reverted</span>` : ""}
+        </div>
+        <div class="row-inline">${undoBtn}</div>
+      </div>
+      <div class="what-changed__summary">
+        <span><strong>${writes.length}</strong> file${writes.length === 1 ? "" : "s"} written</span>
+        <span class="what-changed__delta"><span class="is-added">+${added}</span> <span class="is-removed">-${removed}</span></span>
+        ${commandNote}
+      </div>
+      <ul class="what-changed__files">${rows}${more}</ul>
+    </section>`;
+}
+
+/// One de-duplicated card list for the story and the details count.
+function storyCards(task: TaskRecord): ActionCard[] {
+  const seen = new Set<string>();
+  const cards: ActionCard[] = [];
+  const add = (card: ActionCard) => {
+    if (!seen.has(card.card_id)) {
+      seen.add(card.card_id);
+      cards.push(card);
+    }
+  };
+  (task.rounds ?? []).forEach((round) => round.action_cards.forEach(add));
+  task.action_cards.forEach(add);
+  return cards;
+}
+
+function firstSentence(text: string | null | undefined, max = 180): string {
+  const clean = (text ?? "").replace(/\s+/g, " ").trim();
+  if (!clean) return "";
+  const hit = clean.match(/^.*?[.!?](\s|$)/);
+  return truncate(hit ? hit[0].trim() : clean, max);
+}
+
+function storyDetailsOpen(task: TaskRecord): boolean {
+  const cards = storyCards(task);
+  const verdict = (task.verification?.verdict ?? "").toLowerCase();
+  return (
+    (state.currentTask?.task_id === task.task_id && taskIsRunning()) ||
+    !!task.awaiting_plan_approval ||
+    cards.some((c) => c.status === "pending_approval") ||
+    // Keep Details open after the user asks for a file history.
+    Object.keys(state.fileHistory).some((key) => key.startsWith(`${task.task_id}::`)) ||
+    task.paused_at_step_id != null ||
+    !!task.deferred ||
+    !!task.failed_stage ||
+    verdict === "fail" ||
+    verdict === "concerns"
+  );
+}
+
+function storyCounts(task: TaskRecord): string {
+  const rounds = task.rounds ?? [];
+  const roundCount = new Set([...rounds.map((r) => r.round_number), task.current_round ?? 1]).size;
+  const cards = storyCards(task);
+  const seenLogs = new Set<string>();
+  for (const log of [...rounds.flatMap((r) => r.step_logs), ...task.step_logs]) {
+    seenLogs.add(`${log.step_id}:${log.target_path}:${log.title}:${log.summary}`);
+  }
+  const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+  return `${plural(roundCount, "round", "rounds")} · ${plural(
+    cards.length,
+    "action card",
+    "action cards"
+  )} · ${plural(seenLogs.size, "log", "logs")}`;
+}
+
+function absoluteProjectPath(projectDir: string, targetPath: string): string {
+  if (/^(?:\/|[A-Za-z]:[\\/])/.test(targetPath)) return targetPath;
+  return `${projectDir.replace(/[\\/]+$/, "")}/${targetPath}`;
+}
+
+/// Per-file diff list: one collapsible block per written file.
+function renderTaskDiffViewer(task: TaskRecord): string {
+  // The last write for a path wins, so each file ends at the task's final content.
+  const byPath = new Map<string, { card: ActionCard; finalContent: string | null }>();
+  for (const card of storyCards(task)) {
+    const isWrite = card.action_class === "create" || card.action_class === "overwrite";
+    if (!isWrite) continue;
+    if (card.status === "rejected" || card.status === "denied") continue;
+    const existing = byPath.get(card.target_path);
+    const finalContent = card.proposed_content ?? existing?.finalContent ?? null;
+    byPath.set(card.target_path, { card, finalContent });
+  }
+  const files = [...byPath.values()];
+  if (files.length === 0) return "";
+
+  const rows = files
+    .map((entry, index) => {
+      const card = entry.card;
+      const key = `${task.task_id}::${card.target_path}`;
+      const view = state.diffViews[key] ?? "diff";
+      const before = state.diffBefore[key];
+      const cachedDiff = state.diffChanges[key];
+      const delta = diffLineCounts(card.diff_or_command);
+      const target = absoluteProjectPath(task.project_dir, card.target_path);
+      state.diffFiles[key] = {
+        taskId: task.task_id,
+        target,
+        finalContent: entry.finalContent ?? "",
+      };
+      const diffBody =
+        !(key in state.diffChanges) || cachedDiff === null
+          ? renderDiffLines(card.diff_or_command)
+          : cachedDiff === ""
+          ? `<p class="muted">The file did not change between the saved copy and the task result.</p>`
+          : renderDiffLines(cachedDiff);
+      const beforeHtml =
+        before === undefined
+          ? `<p class="muted">Open this tab to load the saved copy.</p>`
+          : before === null
+          ? `<p class="muted">No saved copy for this file.</p>`
+          : before === ""
+          ? `<p class="muted">This file did not exist before the task.</p>`
+          : renderNumberedText(before);
+      const afterHtml =
+        entry.finalContent != null
+          ? renderNumberedText(entry.finalContent)
+          : `<p class="muted">The new content was not stored for this task.</p>`;
+      const noteHidden = !(key in state.diffChanges) || cachedDiff !== null;
+      const historyState = state.fileHistory[key];
+      const historyLoading = historyState === "loading";
+      const historyEntries = Array.isArray(historyState) ? historyState : null;
+      const historyHtml = historyEntries
+        ? `<div class="file-history">
+            <h4 class="file-history__title">Recent changes${
+              historyEntries.length ? ` (${historyEntries.length})` : ""
+            }</h4>
+            ${
+              historyEntries.length
+                ? `<ul class="file-history__list">${historyEntries
+                    .map((entry) => {
+                      // A deleted task stays readable as plain text only.
+                      const known = state.history.some((h) => h.task_id === entry.task_id);
+                      const body = journalSentenceHtml(entry);
+                      return known
+                        ? `<li><button type="button" class="file-history__link" data-task-id="${escapeHtml(
+                            entry.task_id
+                          )}" title="Open this task">${body}</button></li>`
+                        : `<li>${body}</li>`;
+                    })
+                    .join("")}</ul>`
+                : `<p class="muted" style="font-size:0.82rem; margin:0;">No journal entries for this file yet.</p>`
+            }
+          </div>`
+        : "";
+
+      return `
+        <details class="file-diff" data-diff-key="${escapeHtml(key)}" ${index === 0 ? "open" : ""}>
+          <summary>
+            <span class="mono file-diff__path">${escapeHtml(card.target_path)}</span>
+            ${cardStatusBadge(card)}
+            <span class="what-changed__delta" data-diff-delta><span class="is-added">+${delta.added}</span> <span class="is-removed">-${delta.removed}</span></span>
+          </summary>
+          <div class="file-diff__tools">
+            <div class="file-diff__tabs" role="tablist" aria-label="Diff view">
+              ${(["diff", "before", "after"] as const)
+                .map((name) => {
+                  const label = name === "diff" ? "Changes" : name === "before" ? "Before" : "After";
+                  return `<button type="button" class="file-diff__tab ${
+                    view === name ? "is-on" : ""
+                  }" data-diff-key="${escapeHtml(key)}" data-diff-view="${name}" data-target-path="${escapeHtml(
+                    target
+                  )}">${label}</button>`;
+                })
+                .join("")}
+            </div>
+            <button type="button" class="btn btn--sm file-diff__open" data-project="${escapeHtml(
+              task.project_dir
+            )}" data-target="${escapeHtml(target)}">Open in editor</button>
+            <button type="button" class="btn btn--sm file-history-btn" data-history-key="${escapeHtml(
+              key
+            )}" data-project="${escapeHtml(task.project_dir)}" data-target-path="${escapeHtml(
+              card.target_path
+            )}" ${historyLoading ? "disabled" : ""}>${historyLoading ? "Loading..." : "History"}</button>
+          </div>
+          <div class="file-diff__pane ${view === "diff" ? "" : "is-hidden"}" data-diff-pane="diff">${diffBody}
+            <p class="muted file-diff__note" data-diff-note ${noteHidden ? "hidden" : ""}>Saved copy not available. Showing the last write.</p>
+          </div>
+          <div class="file-diff__pane ${view === "before" ? "" : "is-hidden"}" data-diff-pane="before">${beforeHtml}</div>
+          <div class="file-diff__pane ${view === "after" ? "" : "is-hidden"}" data-diff-pane="after">${afterHtml}</div>
+          ${historyHtml}
+        </details>`;
+    })
+    .join("");
+
+  return `
+    <section class="file-diff-list" aria-label="Files changed">
+      <div class="row-between">
+        <h3 class="file-diff-list__title">Files changed</h3>
+        <span class="muted" style="font-size:0.78rem;">${files.length} file${files.length === 1 ? "" : "s"}</span>
+      </div>
+      ${rows}
+    </section>`;
+}
+
+async function loadTaskDiff(key: string): Promise<void> {
+  if (key in state.diffChanges) return;
+  const info = state.diffFiles[key];
+  if (!info) return;
+  try {
+    const diff = await invoke<string | null>("task_file_diff", {
+      taskId: info.taskId,
+      targetPath: info.target,
+      finalContent: info.finalContent,
+    });
+    state.diffChanges[key] = diff;
+    paintTaskDiff(key, diff);
+  } catch (err) {
+    state.diffChanges[key] = null;
+    paintTaskDiff(key, null);
+    state.uiBannerError = `Could not build the task diff: ${String(err)}`;
+    renderApp();
+  }
+}
+
+function paintTaskDiff(key: string, diff: string | null): void {
+  const root = [...document.querySelectorAll<HTMLElement>(".file-diff")].find(
+    (el) => el.dataset.diffKey === key
+  );
+  if (!root) return;
+  const note = root.querySelector<HTMLElement>("[data-diff-note]");
+  const pane = root.querySelector<HTMLElement>('[data-diff-pane="diff"]');
+  if (!pane) return;
+  if (diff === null) {
+    if (note) note.hidden = false;
+    return;
+  }
+  if (note) note.hidden = true;
+  pane.innerHTML =
+    diff.trim().length === 0
+      ? `<p class="muted">The file did not change between the saved copy and the task result.</p>`
+      : renderDiffLines(diff);
+  const delta = diffLineCounts(diff);
+  const deltaEl = root.querySelector<HTMLElement>("[data-diff-delta]");
+  if (deltaEl) {
+    deltaEl.innerHTML = `<span class="is-added">+${delta.added}</span> <span class="is-removed">-${delta.removed}</span>`;
+  }
+}
+
+async function loadDiffBefore(key: string, targetPath: string): Promise<void> {
+  if (key in state.diffBefore) {
+    paintBeforePane(key, state.diffBefore[key]);
+    return;
+  }
+  const task = state.currentTask;
+  if (!task) return;
+  try {
+    const text = await invoke<string | null>("read_undo_copy", {
+      taskId: task.task_id,
+      targetPath,
+    });
+    state.diffBefore[key] = text;
+    paintBeforePane(key, text);
+  } catch (err) {
+    state.diffBefore[key] = null;
+    paintBeforePane(key, null);
+    state.uiBannerError = `Could not read the saved copy: ${String(err)}`;
+    renderApp();
+  }
+}
+
+function paintBeforePane(key: string, text: string | null): void {
+  const root = [...document.querySelectorAll<HTMLElement>(".file-diff")].find(
+    (el) => el.dataset.diffKey === key
+  );
+  const pane = root?.querySelector<HTMLElement>('[data-diff-pane="before"]');
+  if (!pane) return;
+  pane.innerHTML =
+    text === null
+      ? `<p class="muted">No saved copy for this file.</p>`
+      : text === ""
+      ? `<p class="muted">This file did not exist before the task.</p>`
+      : renderNumberedText(text);
+}
+
+interface PlainBlockReason {
+  kind: "blocked" | "review";
+  text: string;
+  path?: string;
+}
+
+/// Translate an enforcer reason into one plain sentence. The raw reason stays
+/// on the card as a tooltip and as a muted line.
+function plainBlockReason(card: ActionCard, threshold: number): PlainBlockReason | null {
+  const reason = card.decision_reason ?? "";
+  const chip = card.warning_chip ?? "";
+  const quote = (value: string) => `"${value}"`;
+
+  const dotfile = reason.match(/modifying dotfile '([^']+)' is prohibited/i);
+  if (dotfile) {
+    return {
+      kind: "blocked",
+      text: `${quote(dotfile[1])} is a protected dotfile. The protected-file rule always blocks dotfiles.`,
+    };
+  }
+  const shell = reason.match(/modifying shell configuration '([^']+)' is prohibited/i);
+  if (shell) {
+    return {
+      kind: "blocked",
+      text: `${quote(shell[1])} is a shell configuration file. The protected-file rule always blocks it.`,
+    };
+  }
+  const protectedPath = reason.match(/access to protected path '([^']+)' is prohibited/i);
+  if (protectedPath) {
+    return {
+      kind: "blocked",
+      text: `${quote(protectedPath[1])} is a protected system path. The protected-path rule always blocks it.`,
+    };
+  }
+  const commandPath = reason.match(/command references protected path matching '([^']+)'/i);
+  if (commandPath) {
+    return {
+      kind: "blocked",
+      text: `The command touches ${quote(commandPath[1])}. The protected-path rule always blocks it.`,
+    };
+  }
+  if (/boundary violation/i.test(reason)) {
+    return {
+      kind: "blocked",
+      text: "The path is outside the project. The project-boundary rule blocks it.",
+    };
+  }
+  if (/action.class mismatch|declared .*actual/i.test(reason)) {
+    return {
+      kind: "blocked",
+      text: "The plan action does not match what Kodiak would do. The action-match rule blocks it.",
+    };
+  }
+  if (/deny list violation/i.test(reason)) {
+    return {
+      kind: "blocked",
+      text: "The safety deny list protects this item. The rule always blocks it.",
+    };
+  }
+
+  const pctFromChip = chip.match(/(\d+)%/);
+  const pct =
+    card.removal_ratio != null
+      ? Math.round(card.removal_ratio * 100)
+      : pctFromChip
+      ? Number(pctFromChip[1])
+      : null;
+  if (
+    card.status === "pending_approval" &&
+    pct != null &&
+    /large-scale deletion/i.test(chip)
+  ) {
+    return {
+      kind: "review",
+      text: `This changes ${pct}% of the file. The review limit is ${Math.round(
+        threshold * 100
+      )}%.`,
+    };
+  }
+  return null;
+}
+
+/// The strongest reason to show on the task card: blocked first, then review.
+function taskBlockNotice(task: TaskRecord): PlainBlockReason | null {
+  const threshold = state.config?.destructive_diff_threshold ?? 0.4;
+  const cards = storyCards(task);
+  for (const card of cards) {
+    if (card.status !== "denied" && card.status !== "auto_declined") continue;
+    const plain = plainBlockReason(card, threshold);
+    if (plain) return { ...plain, path: card.target_path };
+  }
+  for (const card of cards) {
+    const plain = plainBlockReason(card, threshold);
+    if (plain?.kind === "review") return { ...plain, path: card.target_path };
+  }
+  return null;
+}
+
+/// Plan, Changes, Checks, Result: one sentence and one status per step.
+function renderTaskStory(task: TaskRecord): string {
+  const cards = storyCards(task);
+  const writes = cards.filter(
+    (c) =>
+      (c.action_class === "create" || c.action_class === "overwrite") &&
+      (c.status === "approved" || c.status === "auto_executed_grant" || c.status === "reverted")
+  );
+  const pending = cards.filter((c) => c.status === "pending_approval");
+  const commands = cards.filter(
+    (c) => c.action_class === "execute" && (c.status === "approved" || c.status === "auto_executed_grant")
+  );
+  const reverted = writes.filter((c) => c.status === "reverted").length;
+  let added = 0;
+  let removed = 0;
+  for (const card of writes) {
+    const delta = diffLineCounts(card.diff_or_command);
+    added += delta.added;
+    removed += delta.removed;
+  }
+
+  const plan = task.plan;
+  const planningFailed = task.failed_stage === "interpret" && !plan;
+  const planStatus = task.awaiting_plan_approval
+    ? { label: "Needs you", cls: "badge--warn", tone: "is-needs" }
+    : plan
+    ? { label: "Planned", cls: "badge--ok", tone: "is-done" }
+    : planningFailed
+    ? { label: "Failed", cls: "badge--bad", tone: "is-failed" }
+    : { label: "Pending", cls: "badge--neutral", tone: "" };
+  const planText = plan
+    ? `${plan.steps.length} step${plan.steps.length === 1 ? "" : "s"}, risk ${escapeHtml(
+        plan.estimated_risk
+      )}: ${escapeHtml(truncate(plan.goal, 150))}`
+    : planningFailed
+    ? `No plan was made: ${escapeHtml(
+        firstSentence(task.stage_error, 150) || "the planning stage failed"
+      )}`
+    : "Kodiak has not written a plan yet.";
+
+  const changeStatus = pending.length
+    ? { label: "Needs you", cls: "badge--warn", tone: "is-needs" }
+    : writes.length === 0
+    ? { label: "No changes", cls: "badge--neutral", tone: "" }
+    : reverted === writes.length
+    ? { label: "Reverted", cls: "badge--warn", tone: "is-needs" }
+    : { label: "Applied", cls: "badge--ok", tone: "is-done" };
+  const parts: string[] = [];
+  if (writes.length > 0) {
+    parts.push(`${writes.length} file${writes.length === 1 ? "" : "s"} written (+${added} -${removed})`);
+  }
+  if (commands.length > 0) {
+    parts.push(`${commands.length} command${commands.length === 1 ? "" : "s"} ran`);
+  }
+  if (reverted > 0) {
+    parts.push(`${reverted} reverted`);
+  }
+  if (pending.length > 0) {
+    parts.push(
+      `${pending.length} change${pending.length === 1 ? " waits" : "s wait"} for your approval`
+    );
+  }
+  const changeText = parts.length > 0 ? `${parts.join("; ")}.` : "No file changes yet.";
+
+  const verdict = (task.verification?.verdict ?? "").toLowerCase();
+  const checkStatus = task.verification
+    ? verdict === "pass"
+      ? { label: "Pass", cls: "badge--ok", tone: "is-done" }
+      : verdict === "fail"
+      ? { label: "Fail", cls: "badge--bad", tone: "is-failed" }
+      : { label: task.verification.verdict, cls: "badge--warn", tone: "is-needs" }
+    : { label: "Not run", cls: "badge--neutral", tone: "" };
+  const checkText = task.verification
+    ? `${escapeHtml(task.verification.verdict.toUpperCase())}: ${escapeHtml(
+        firstSentence(task.verification.rationale, 170) || "no reason given"
+      )}`
+    : "No check has run for this task yet.";
+
+  const blockNotice = taskBlockNotice(task);
+  const live =
+    !state.readOnlyHistorical && state.currentTask?.task_id === task.task_id && taskIsRunning();
+  let resultStatus = { label: "In progress", cls: "badge--neutral", tone: "" };
+  let resultText = "This task has no result yet.";
+  if (live) {
+    resultStatus = { label: "Working", cls: "badge--accent", tone: "is-active" };
+    resultText = `${escapeHtml(activeStageText())}.`;
+  } else if (task.awaiting_plan_approval) {
+    resultStatus = { label: "Needs you", cls: "badge--warn", tone: "is-needs" };
+    resultText = "Kodiak waits for you to approve the plan.";
+  } else if (pending.length > 0) {
+    resultStatus = { label: "Needs you", cls: "badge--warn", tone: "is-needs" };
+    resultText = `${pending.length} change${pending.length === 1 ? " waits" : "s wait"} for your approval.`;
+  } else if (task.paused_at_step_id != null) {
+    resultStatus = { label: "Paused", cls: "badge--warn", tone: "is-needs" };
+    resultText = `${escapeHtml(firstSentence(task.pause_reason, 160) || "Kodiak paused this task")}.`;
+  } else if (task.deferred) {
+    resultStatus = { label: "Needs you", cls: "badge--warn", tone: "is-needs" };
+    resultText = `${escapeHtml(firstSentence(task.defer_reason, 160) || "Kodiak stopped and needs a choice")}.`;
+  } else if (task.failed_stage || task.stage_error) {
+    resultStatus = { label: "Failed", cls: "badge--bad", tone: "is-failed" };
+    resultText = `${escapeHtml(
+      firstSentence(task.stage_error, 160) || `the ${task.failed_stage ?? "run"} stage failed`
+    )}.`;
+  } else if (verdict === "pass") {
+    resultStatus = { label: "Done", cls: "badge--ok", tone: "is-done" };
+    resultText = `${escapeHtml(
+      firstSentence(task.verification?.response, 160) || "the check passed"
+    )}.`;
+  } else if (verdict === "fail") {
+    resultStatus = { label: "Failed", cls: "badge--bad", tone: "is-failed" };
+    resultText = `${escapeHtml(
+      firstSentence(task.verification?.response, 160) ||
+        firstSentence(task.verification?.rationale, 160) ||
+        "the check failed"
+    )}.`;
+  } else if (verdict === "concerns") {
+    resultStatus = { label: "Needs a look", cls: "badge--warn", tone: "is-needs" };
+    resultText = `${escapeHtml(
+      firstSentence(task.verification?.response, 160) ||
+        firstSentence(task.verification?.rationale, 160) ||
+        "the check has concerns"
+    )}.`;
+  }
+
+  const step = (
+    num: number,
+    label: string,
+    text: string,
+    status: { label: string; cls: string; tone: string }
+  ) => `
+    <li class="story-step ${status.tone}">
+      <span class="story-step__num">${num}</span>
+      <div class="story-step__body">
+        <div class="story-step__head">
+          <strong>${label}</strong>
+          <span class="badge ${status.cls}">${escapeHtml(status.label)}</span>
+        </div>
+        <p class="story-step__text">${text}</p>
+      </div>
+    </li>`;
+
+  return `
+    <section class="task-story" aria-label="Task story">
+      <div class="task-story__head">
+        <div>
+          <h2 class="task-story__title">Task story</h2>
+          <p class="task-story__meta">${storyCounts(task)}</p>
+        </div>
+        <span class="badge ${resultStatus.cls}">${escapeHtml(resultStatus.label)}</span>
+      </div>
+      ${
+        blockNotice
+          ? `<div class="story-block-reason story-block-reason--${blockNotice.kind}">
+              <strong>${blockNotice.kind === "blocked" ? "Blocked" : "Needs review"}:</strong>
+              <span>${escapeHtml(blockNotice.text)}</span>
+              ${blockNotice.path ? `<span class="mono story-block-reason__path">${escapeHtml(blockNotice.path)}</span>` : ""}
+            </div>`
+          : ""
+      }
+      <ol class="task-story__steps">
+        ${step(1, "Plan", planText, planStatus)}
+        ${step(2, "Changes", changeText, changeStatus)}
+        ${step(3, "Checks", checkText, checkStatus)}
+        ${step(4, "Result", resultText, resultStatus)}
+      </ol>
+    </section>`;
 }
 
 function renderTaskResults(task: TaskRecord): string {
@@ -4272,18 +5656,41 @@ function renderTaskResults(task: TaskRecord): string {
         )}" ${taskIsRunning() || state.catchUpBusy ? "disabled" : ""} title="Summarize this task in five lines with the local model">
           ${state.catchUpBusy ? "Reading..." : "Catch me up"}
         </button>
+        <button type="button" class="btn btn--sm compare-open-btn" title="Compare this task with another task in the same project">
+          Compare
+        </button>
+        <button type="button" class="btn btn--sm export-report-btn" data-task-id="${escapeHtml(task.task_id)}" title="Save this task as a Markdown report and open it">
+          Export report
+        </button>
         <button type="button" class="btn btn--sm btn-view-run-log" data-task-id="${escapeHtml(task.task_id)}" title="View diagnostic run log">
           View Run Log
         </button>
       </div>
     </div>
 
-    <div class="chat-thread">
-      ${archivedTurns
-        .map((t) => renderConversationTurn(task, t, false, false, planStepIds))
-        .join("")}
-      ${renderConversationTurn(task, activeTurn, true, isQuota, planStepIds)}
-    </div>
+    ${
+      state.taskActionNote?.taskId === task.task_id
+        ? `<div class="task-action-note${state.taskActionNote.tone === "error" ? " is-error" : ""}" id="task-action-note" role="status">${escapeHtml(
+            state.taskActionNote.text
+          )}</div>`
+        : ""
+    }
+    ${renderTaskStory(task)}
+
+    <details class="story-details" id="task-story-details" ${storyDetailsOpen(task) ? "open" : ""}>
+      <summary><strong>Details</strong> · ${storyCounts(task)} · rounds, action cards, logs, files, and undo</summary>
+      <div class="story-details__body">
+        ${renderTaskJournalTrail(task)}
+        ${renderTaskDiffViewer(task)}
+        ${renderWhatChanged(task)}
+        <div class="chat-thread">
+          ${archivedTurns
+            .map((t) => renderConversationTurn(task, t, false, false, planStepIds))
+            .join("")}
+          ${renderConversationTurn(task, activeTurn, true, isQuota, planStepIds)}
+        </div>
+      </div>
+    </details>
 
   `;
 }
@@ -4291,14 +5698,14 @@ function renderTaskResults(task: TaskRecord): string {
 function renderJournalPanel(): string {
   const latest = state.journal[state.journal.length - 1];
   return `
-    <section class="panel-card">
-      <div class="panel-header" id="journal-toggle-btn" style="cursor:pointer; user-select:none;" title="Click to collapse/expand Decision Journal">
+    <section class="panel-card" id="audit-trail-panel">
+      <div class="panel-header" id="journal-toggle-btn" style="cursor:pointer; user-select:none;" title="Click to collapse/expand the audit trail">
         <div class="row-inline">
-          <h2 class="panel-title">Local Decision Journal (<code>~/.local/share/kodiak/journal.jsonl</code>)</h2>
+          <h2 class="panel-title">Audit Trail (<code>~/.local/share/kodiak/journal.jsonl</code>)</h2>
           <span class="badge badge--neutral">${state.journal.length}</span>
         </div>
         <div class="row-inline">
-          <span class="muted">Append-only audit trail of human & autonomous actions.</span>
+          <span class="muted">Plain sentences from the append-only journal.</span>
           <span class="mono muted" style="font-size:0.8rem; font-weight:600; padding:0.15rem 0.45rem; border:1px solid var(--wiki-border); border-radius:var(--wiki-radius-sm);">
             ${state.journalCollapsed ? "▶ Expand" : "▼ Collapse"}
           </span>
@@ -4306,47 +5713,40 @@ function renderJournalPanel(): string {
       </div>
       ${
         state.journalCollapsed
-          ? `<div class="row-between" style="padding:0.75rem 0.9rem; font-size:0.85rem; background:var(--wiki-surface); border-radius:var(--wiki-radius-sm); border:1px dashed var(--wiki-border);">
-              <div class="row-inline" style="gap:0.55rem; align-items:center;">
-                <span class="badge ${
-                  latest?.decision === "denied" || latest?.decision === "rejected"
-                    ? "badge--bad"
-                    : latest?.decision === "accepted" || latest?.decision === "grant_auto_executed"
-                    ? "badge--ok"
-                    : "badge--warn"
-                }">Latest</span>
-                <span class="mono"><strong>${escapeHtml(latest?.decision || "None")}</strong></span>
-                <span class="muted">${escapeHtml(latest?.target_path || "")} — ${escapeHtml(latest?.reason || "No actions logged yet")}</span>
-              </div>
-              <span class="muted">${state.journal.length} entries &bull; Click "Expand" to view audit trail</span>
-            </div>`
+          ? latest
+            ? `<div class="journal-latest">${journalSentenceHtml(latest)}</div>`
+            : `<p class="muted">No journal entries logged yet.</p>`
           : state.journal.length === 0
           ? `<p class="muted">No journal entries logged yet.</p>`
-          : `<div class="queue-grid">
-              ${state.journal
-                .map(
-                  (j) => `
-                  <div class="row-between" style="padding:0.45rem 0.75rem; border:1px solid var(--wiki-border); border-radius:var(--wiki-radius-sm); font-size:0.78rem;">
-                    <div class="row-inline">
-                      <span class="badge ${
-                        j.decision === "denied" || j.decision === "rejected"
-                          ? "badge--bad"
-                          : j.decision === "accepted" || j.decision === "grant_auto_executed"
-                          ? "badge--ok"
-                          : "badge--warn"
-                      }">${escapeHtml(j.decision)}</span>
-                      <span class="badge badge--neutral">${escapeHtml(j.action_class)}</span>
-                      <span class="mono">${escapeHtml(j.target_path)}</span>
-                      <span class="muted">— ${escapeHtml(j.reason)}</span>
-                    </div>
-                    <div class="row-inline muted mono">
-                      <span>[${escapeHtml(j.grant_level)} | Cruise=${j.cruise_control ? "ON" : "OFF"}]</span>
-                      <span>${escapeHtml(j.timestamp.slice(0, 19))}</span>
-                    </div>
-                  </div>`
-                )
-                .join("")}
-            </div>`
+          : `<ol class="journal-list">${renderJournalSentences(state.journal)}</ol>
+             <details class="journal-raw">
+               <summary>Raw journal.jsonl (${state.journal.length} entries)</summary>
+               <div class="journal-raw__list">
+                 ${state.journal
+                   .map(
+                     (j) => `
+                   <div class="row-between" style="padding:0.45rem 0.75rem; border:1px solid var(--wiki-border); border-radius:var(--wiki-radius-sm); font-size:0.78rem;">
+                     <div class="row-inline">
+                       <span class="badge ${
+                         j.decision === "denied" || j.decision === "rejected"
+                           ? "badge--bad"
+                           : j.decision === "accepted" || j.decision === "grant_auto_executed"
+                           ? "badge--ok"
+                           : "badge--warn"
+                       }">${escapeHtml(j.decision)}</span>
+                       <span class="badge badge--neutral">${escapeHtml(j.action_class)}</span>
+                       <span class="mono">${escapeHtml(j.target_path)}</span>
+                       <span class="muted">— ${escapeHtml(j.reason)}</span>
+                     </div>
+                     <div class="row-inline muted mono">
+                       <span>[${escapeHtml(j.grant_level)} | Cruise=${j.cruise_control ? "ON" : "OFF"}]</span>
+                       <span>${escapeHtml(j.timestamp.slice(0, 19))}</span>
+                     </div>
+                   </div>`
+                   )
+                   .join("")}
+               </div>
+             </details>`
       }
     </section>
   `;
@@ -5000,53 +6400,6 @@ function renderSettingsTab(): string {
     : (currentPreset && PRESET_MODELS[currentPreset] ? PRESET_MODELS[currentPreset] : []);
 
   return `
-    ${
-      state.uiBannerError
-        ? `<div class="stage-alert">
-            <span><strong>Error:</strong> ${escapeHtml(state.uiBannerError)}</span>
-            <button type="button" id="dismiss-error-btn" class="btn btn--sm">Dismiss</button>
-          </div>`
-        : ""
-    }
-    ${
-      state.uiBannerInfo
-        ? `<div class="posture-banner is-cruise">
-            <span>${escapeHtml(state.uiBannerInfo)}</span>
-            <button type="button" id="dismiss-info-btn" class="btn btn--sm">Dismiss</button>
-          </div>`
-        : ""
-    }
-    ${
-      state.lumoAuthStatus &&
-      state.lumoAuthStatus.tamer_found &&
-      !state.lumoAuthStatus.authenticated &&
-      !state.lumoAuthBannerDismissed
-        ? `<div class="stage-alert" style="justify-content:space-between; flex-wrap:wrap; gap:0.5rem;">
-            <span><strong>Lumo Bridge Authentication Needed:</strong> ${escapeHtml(
-              state.lumoAuthStatus.status_text.replace(/\s+/g, " ").trim()
-            )}. lumo-tamer has been stopped to prevent background retries.</span>
-            <div class="row-inline" style="gap:0.4rem;">
-              <button type="button" id="banner-reauth-lumo-btn" class="btn btn--sm btn--primary">Re-auth Lumo</button>
-              <button type="button" id="dismiss-lumo-auth-banner-btn" class="btn btn--sm">Dismiss</button>
-            </div>
-          </div>`
-        : ""
-    }
-    ${
-      !cfg.wiki_configured
-        ? `<div class="stage-alert" style="background:var(--wiki-surface); border:1px solid var(--wiki-accent); border-radius:var(--wiki-radius-sm); padding:0.75rem 1rem; margin-block-end:1rem; display:flex; justify-content:space-between; align-items:center; gap:1rem; flex-wrap:wrap;">
-            <div style="display:flex; flex-direction:column; gap:0.25rem;">
-              <strong style="color:var(--wiki-accent); font-size:0.95rem;">BenchBear & AI Documentation Hub Available</strong>
-              <span class="muted" style="font-size:0.82rem;">Would you like to set up BenchBear for your repositories or skip it? You can always change this in Settings.</span>
-            </div>
-            <div class="row-inline" style="gap:0.5rem;">
-              <button type="button" id="banner-open-wizard-btn" class="btn btn--sm btn--primary">Set Up Wiki</button>
-              <button type="button" id="banner-skip-wizard-btn" class="btn btn--sm">Skip for Now</button>
-            </div>
-          </div>`
-        : ""
-    }
-
     <!-- Appearance & Theme -->
     <section class="panel-card" id="appearance-settings-section">
       <div class="panel-header">
@@ -6251,11 +7604,6 @@ function renderCloudToast(): string {
     <div class="cloud-toast">
       <span><strong>Cloud is back</strong> — ${state.cloudToast.count} deferred task(s) ready.</span>
       <div class="row-inline">
-        ${
-          activeProjectPendingCount() > 0
-            ? `<button type="button" id="project-approvals-btn" class="btn btn--sm" title="Review every pending card in this project">Approvals ${activeProjectPendingCount()}</button>`
-            : ""
-        }
         <button type="button" class="btn btn--sm btn--primary" id="toast-review-btn">Review</button>
         <button type="button" class="btn btn--sm" id="toast-later-btn">Later</button>
       </div>
@@ -6283,7 +7631,7 @@ function renderQueueDrawer(): string {
         ${runningItem ? `<span class="badge badge--ok pulse" style="font-size:0.65rem; padding:0.1rem 0.35rem;">Active</span>` : ""}
       </button>
       <button type="button" class="queue-tab-btn ${state.queueDrawerTab === "inbox" ? "is-active" : ""}" id="queue-tab-btn-inbox">
-        <span>Approval Inbox (${inboxTotal})</span>
+        <span>Review cards (${inboxTotal})</span>
         ${inboxConflicts > 0 ? `<span class="badge badge--bad" style="font-size:0.65rem; padding:0.1rem 0.35rem;">${inboxConflicts} conflict${inboxConflicts > 1 ? "s" : ""}</span>` : ""}
       </button>
     </div>
@@ -6560,6 +7908,10 @@ function renderQueueDrawer(): string {
         }).join("");
 
     bodyContent = `
+      <div class="inbox-scope-hint">
+        <span>Safe bulk approval happens in <strong>Approvals</strong> in the top bar, which holds the only pending count. This list is for picking cards by hand and running the test hook.</span>
+        <button type="button" class="btn btn--sm" id="open-project-approvals-from-inbox">Open project approvals</button>
+      </div>
       ${toolbarHtml}
       <div class="queue-drawer__body">
         ${testHookBanner}
@@ -6573,7 +7925,7 @@ function renderQueueDrawer(): string {
       <div class="queue-drawer" onclick="event.stopPropagation();">
         <div class="queue-drawer__header">
           <div class="row-inline" style="gap:0.5rem; align-items:center;">
-            <h2 class="panel-title" style="margin:0;">Task Queue & Inbox</h2>
+            <h2 class="panel-title" style="margin:0;">Task Queue & Card Review</h2>
           </div>
           <div class="row-inline" style="gap:0.5rem; align-items:center;">
             ${state.queueDrawerTab === "queue"
@@ -6587,6 +7939,28 @@ function renderQueueDrawer(): string {
       </div>
     </div>
   `;
+}
+
+/// Reads the per-file approval groups for the open task when they are not
+/// loaded yet. Rust owns the safe-card rule; this only fetches the result.
+async function ensureFileApprovalGroups(): Promise<void> {
+  const taskId = state.currentTask?.task_id ?? null;
+  if (state.fileApprovalGroupsTaskId === taskId) return;
+  if (!taskId) {
+    state.fileApprovalGroups = [];
+    state.fileApprovalGroupsTaskId = null;
+    return;
+  }
+  // Set the id before the call, so a render cannot start a second fetch.
+  state.fileApprovalGroupsTaskId = taskId;
+  try {
+    state.fileApprovalGroups = await invoke<FileApprovalGroup[]>("file_approval_groups", {
+      taskId,
+    });
+  } catch {
+    state.fileApprovalGroups = [];
+  }
+  if (state.currentTask?.task_id === taskId) renderApp();
 }
 
 function renderApp(pinToBottom = false): void {
@@ -6636,7 +8010,7 @@ function renderApp(pinToBottom = false): void {
     ${renderSidebar()}
     <div class="app-body">
       ${renderHeader()}
-      ${renderHealthStrip()}
+      ${renderStatusLine()}
       ${
         state.tab === "workbench"
           ? `<div class="stage-progress-dock">
@@ -6652,7 +8026,10 @@ function renderApp(pinToBottom = false): void {
     ${renderRunLogModal()}
     ${renderWikiSetupWizard()}
     ${renderQueueDrawer()}
+    ${renderShortcutsHelp()}
+    ${renderCompareDialog()}
     ${renderProjectApprovalsDialog()}
+    ${renderCommandPalette()}
   `;
 
   const restoreScrollPositions = () => {
@@ -6688,6 +8065,16 @@ function renderApp(pinToBottom = false): void {
   });
 
   bindEvents();
+  void ensureFileApprovalGroups();
+
+  if (state.paletteOpen) {
+    const input = document.getElementById("palette-input") as HTMLInputElement | null;
+    if (input) {
+      input.value = state.paletteQuery;
+      input.focus();
+      input.setSelectionRange(input.value.length, input.value.length);
+    }
+  }
 }
 
 function openTaskReadOnly(taskId: string): void {
@@ -6701,172 +8088,638 @@ function openTaskReadOnly(taskId: string): void {
   renderApp();
 }
 
-async function openWikiWizard(): Promise<void> {
-  try {
-    const info = await invoke<WikiSetupInfo>("get_wiki_setup_info");
-    state.wikiWizardInfo = info;
-    if (info.projects_dir) {
-      state.wikiWizardProjectsDir = info.projects_dir;
-    }
-    state.wikiWizardDetected = info.detected_projects || [];
-    state.wikiWizardEnableService = info.service_enabled ?? true;
-  } catch (err) {
-    console.warn("Failed to get wiki setup info:", err);
-    if (!state.wikiWizardProjectsDir) {
-      state.wikiWizardProjectsDir = state.config?.projects_dir || "~/Projects";
-    }
+/// Switch tabs from a shortcut or the command palette.
+function goToTab(tab: ActiveTab, scrollId?: string): void {
+  state.shortcutsHelpOpen = false;
+  if (tab === "wiki" && state.config?.wiki_enabled === false) {
+    state.paletteOpen = false;
+    state.uiBannerInfo = "BenchBear is not enabled. Turn it on in Settings.";
+    renderApp();
+    return;
   }
-  state.wikiWizardStep = 1;
-  state.wikiWizardOpen = true;
+  state.tab = tab;
+  state.paletteOpen = false;
+  state.uiBannerError = null;
+  state.uiBannerInfo = null;
+  renderApp();
+  if (scrollId) {
+    setTimeout(() => {
+      document.getElementById(scrollId)?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }, 60);
+  }
+}
+
+/// Make a project active from the palette. Mirrors the sidebar click.
+async function activateProject(path: string): Promise<void> {
+  if (!state.config || state.runningPipeline) return;
+  if (state.config.active_project !== path) {
+    state.config.active_project = path;
+    state.currentTask = null;
+    state.liveDraft = null;
+    state.readOnlyHistorical = false;
+    state.promptText = "";
+    state.stages = { interpret: "idle", execute: "idle", verify: "idle", done: "idle" };
+  }
+  state.tab = "workbench";
+  state.paletteOpen = false;
+  try {
+    await invoke<AppConfig>("update_config", { newConfig: state.config });
+    await refreshAllState();
+  } catch (err) {
+    state.uiBannerError = String(err);
+    renderApp();
+  }
+}
+
+function openMemoryView(id: string): void {
+  const found = state.memories.find((m) => m.id === id);
+  if (!found) return;
+  state.activeMemoryModal = found;
+  state.isEditingMemory = false;
+  state.paletteOpen = false;
   renderApp();
 }
 
-async function skipWikiSetup(): Promise<void> {
-  try {
-    const updated = await invoke<AppConfig>("set_wiki_enabled", { enabled: false });
-    state.config = updated;
-    state.wikiWizardOpen = false;
-    if (state.tab === "wiki") {
-      state.tab = "workbench";
-    }
-    state.uiBannerInfo = "BenchBear skipped. The navigation tab has been hidden. You can enable it anytime in Settings.";
-    await refreshAllState();
-  } catch (err) {
-    state.uiBannerError = `Failed to skip wiki: ${String(err)}`;
-    renderApp();
-  }
-}
-
-async function scanWizardProjectsDir(dirPath: string): Promise<void> {
-  state.wikiWizardScanning = true;
+function openNewMemoryModal(): void {
+  state.activeMemoryModal = {
+    id: "",
+    title: "",
+    tags: [],
+    scope: state.config?.active_project ? `project:${state.config.active_project}` : "global",
+    cloud_share: false,
+    updated: new Date().toISOString(),
+    body: "",
+    warning: null,
+  };
+  state.isEditingMemory = true;
+  state.paletteOpen = false;
   renderApp();
-  try {
-    const detected = await invoke<string[]>("detect_projects_in_dir", { dirPath });
-    state.wikiWizardDetected = detected;
-  } catch (err) {
-    state.uiBannerError = `Failed to scan directory: ${String(err)}`;
-  } finally {
-    state.wikiWizardScanning = false;
-    renderApp();
-  }
 }
 
-async function completeWikiWizard(): Promise<void> {
-  state.wikiWizardSaving = true;
+function startNewTask(): void {
+  state.currentTask = null;
+  state.readOnlyHistorical = false;
+  state.promptText = "";
+  state.followupText = "";
+  state.liveDraft = null;
+  state.tab = "workbench";
+  state.paletteOpen = false;
+  state.stages = { interpret: "idle", execute: "idle", verify: "idle", done: "idle" };
+  resetLiveRun(false);
   renderApp();
-  try {
-    const payload: WikiSetupPayload = {
-      enable_wiki: true,
-      projects_dir: state.wikiWizardProjectsDir,
-      add_to_whitelist: state.wikiWizardAddToWhitelist,
-      enable_service: state.wikiWizardEnableService,
-      start_now: state.wikiWizardStartNow,
-    };
-    const updated = await invoke<AppConfig>("complete_wiki_setup", { payload });
-    state.config = updated;
-    state.wikiWizardOpen = false;
-    state.tab = "wiki";
-    state.uiBannerInfo = "BenchBear setup complete! Repositories cataloged and wiki started.";
-    await refreshAllState();
-  } catch (err) {
-    state.uiBannerError = `Wiki setup error: ${String(err)}`;
-  } finally {
-    state.wikiWizardSaving = false;
-    renderApp();
-  }
-}
-
-async function toggleWikiFeature(): Promise<void> {
-  if (!state.config) return;
-  const target = !(state.config.wiki_enabled !== false);
-  try {
-    const updated = await invoke<AppConfig>("set_wiki_enabled", { enabled: target });
-    state.config = updated;
-    if (!target && state.tab === "wiki") {
-      state.tab = "workbench";
-    }
-    state.uiBannerInfo = target
-      ? "BenchBear enabled. The navigation tab is now restored."
-      : "BenchBear disabled. The navigation tab has been hidden.";
-    await refreshAllState();
-  } catch (err) {
-    state.uiBannerError = `Failed to toggle wiki: ${String(err)}`;
-    renderApp();
-  }
-}
-
-function bindCascadeButtons(): void {
-  document.querySelectorAll<HTMLButtonElement>(".btn-cascade-up").forEach((btn) => {
-    btn.addEventListener("click", async (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      if (!state.config) return;
-      const idx = Number(btn.getAttribute("data-idx"));
-      if (Number.isNaN(idx) || idx <= 0) return;
-
-      const order = getCanonicalCascadeOrder(state.config);
-      if (idx >= order.length) return;
-
-      const tmp = order[idx - 1];
-      order[idx - 1] = order[idx];
-      order[idx] = tmp;
-
-      if (!state.config.cascade) {
-        state.config.cascade = { enabled: false, consent: false, order: [] };
-      }
-      state.config.cascade.order = order;
-
-      const listEl = document.getElementById("cascade-order-list");
-      if (listEl) {
-        listEl.innerHTML = renderCascadeOrderList(state.config);
-        bindCascadeButtons();
-      } else {
-        renderApp();
-      }
-
-      try {
-        state.config = await invoke<AppConfig>("update_config", { newConfig: state.config });
-      } catch (err) {
-        console.error("Failed to persist cascade order:", err);
-      }
-    });
-  });
-
-  document.querySelectorAll<HTMLButtonElement>(".btn-cascade-down").forEach((btn) => {
-    btn.addEventListener("click", async (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      if (!state.config) return;
-      const idx = Number(btn.getAttribute("data-idx"));
-      const order = getCanonicalCascadeOrder(state.config);
-      if (Number.isNaN(idx) || idx < 0 || idx >= order.length - 1) return;
-
-      const tmp = order[idx + 1];
-      order[idx + 1] = order[idx];
-      order[idx] = tmp;
-
-      if (!state.config.cascade) {
-        state.config.cascade = { enabled: false, consent: false, order: [] };
-      }
-      state.config.cascade.order = order;
-
-      const listEl = document.getElementById("cascade-order-list");
-      if (listEl) {
-        listEl.innerHTML = renderCascadeOrderList(state.config);
-        bindCascadeButtons();
-      } else {
-        renderApp();
-      }
-
-      try {
-        state.config = await invoke<AppConfig>("update_config", { newConfig: state.config });
-      } catch (err) {
-        console.error("Failed to persist cascade order:", err);
-      }
-    });
+  requestAnimationFrame(() => {
+    (document.getElementById("task-prompt-input") as HTMLTextAreaElement | null)?.focus();
   });
 }
 
+/// Focus the composer on the Workbench so the user can type the first task.
+function focusPrompt(): void {
+  goToTab("workbench");
+  requestAnimationFrame(() => {
+    (document.getElementById("task-prompt-input") as HTMLTextAreaElement | null)?.focus();
+  });
+}
+
+/// The four first-run steps. This is the only place that decides each state.
+function setupDone(): { bridge: boolean; models: boolean; project: boolean; task: boolean } {
+  const cfg = state.config;
+  const h = state.health;
+  const lumoNeedsReauth = Boolean(
+    state.lumoAuthStatus?.tamer_found && !state.lumoAuthStatus.authenticated
+  );
+  const wanted = [cfg?.fast_model, cfg?.coder_model].filter((m): m is string => Boolean(m));
+  const installed = h?.ollama_models ?? [];
+  return {
+    bridge: Boolean(h?.bridge_reachable) && !lumoNeedsReauth,
+    models: Boolean(h?.ollama_reachable) && wanted.length > 0 && wanted.every((m) => installed.includes(m)),
+    project: (cfg?.whitelist.length ?? 0) > 0,
+    task: state.history.length > 0,
+  };
+}
+
+function setupChecklistVisible(): boolean {
+  if (state.setupChecklistHidden) return false;
+  const done = setupDone();
+  return !done.bridge || !done.models || !done.project || !done.task;
+}
+
+function openSetupChecklist(): void {
+  state.setupChecklistHidden = false;
+  goToTab("workbench");
+}
+
+/// Four steps: bridge, models, first project, first task.
+function renderSetupChecklist(): string {
+  if (!setupChecklistVisible()) return "";
+  const cfg = state.config!;
+  const h = state.health;
+  const done = setupDone();
+  const doneCount = [done.bridge, done.models, done.project, done.task].filter(Boolean).length;
+  const lumoNeedsReauth = Boolean(
+    state.lumoAuthStatus?.tamer_found && !state.lumoAuthStatus.authenticated
+  );
+  const wanted = [cfg.fast_model, cfg.coder_model].filter((m): m is string => Boolean(m));
+  const installed = h?.ollama_models ?? [];
+  const missing = wanted.filter((m) => !installed.includes(m));
+
+  const bridgeActions = done.bridge
+    ? ""
+    : lumoNeedsReauth
+    ? `<button type="button" id="setup-reauth-btn" class="btn btn--sm btn--primary">Re-auth Lumo</button>`
+    : `<button type="button" id="setup-start-bridge-btn" class="btn btn--sm btn--primary" ${
+        state.startingBridge ? "disabled" : ""
+      }>${state.startingBridge ? "Starting..." : "Start bridge"}</button>`;
+
+  const modelActions = done.models
+    ? ""
+    : `<button type="button" class="btn btn--sm" data-copy-text="${escapeHtml(
+        missing.map((m) => `ollama pull ${m}`).join("\n")
+      )}" data-copy-label="Model pull commands">Copy pull commands</button>
+       <button type="button" id="setup-refresh-models-btn" class="btn btn--sm">Check again</button>`;
+
+  const projectActions = done.project
+    ? ""
+    : `<button type="button" id="setup-add-project-btn" class="btn btn--sm btn--primary">Add project</button>`;
+
+  const taskActions = done.task
+    ? ""
+    : done.project
+    ? `<button type="button" id="setup-first-task-btn" class="btn btn--sm btn--primary">Write a prompt</button>`
+    : "";
+
+  const step = (num: number, title: string, detail: string, isDone: boolean, actions: string) => `
+    <li class="setup-step ${isDone ? "is-done" : ""}">
+      <span class="setup-step__num">${num}</span>
+      <div class="setup-step__body">
+        <span class="setup-step__title">${title} ${
+    isDone ? `<span class="badge badge--ok">Done</span>` : ""
+  }</span>
+        <span class="setup-step__detail">${detail}</span>
+        ${actions ? `<div class="setup-step__actions">${actions}</div>` : ""}
+      </div>
+    </li>`;
+
+  const modelDetail = !h?.ollama_reachable
+    ? "Ollama is not reachable. Start Ollama, then copy the pull commands."
+    : missing.length > 0
+    ? `Ollama must have the configured models. Missing: <span class="mono">${missing
+        .map((m) => escapeHtml(m))
+        .join(", ")}</span>.`
+    : "Ollama is running with the configured models.";
+
+  return `
+    <section class="setup-checklist" aria-label="First-run checklist">
+      <div class="setup-checklist__head">
+        <div>
+          <h2 class="setup-checklist__title">Set up Kodiak</h2>
+          <p class="setup-checklist__text">${doneCount} of 4 steps done. This card hides when all four are done.</p>
+        </div>
+        <button type="button" id="setup-checklist-hide-btn" class="btn btn--sm">Hide for now</button>
+      </div>
+      <ol class="setup-checklist__steps">
+        ${step(1, "Start the cloud bridge", "Cloud models plan each task. Start the local bridge to Proton Lumo.", done.bridge, bridgeActions)}
+        ${step(2, "Install the local models", modelDetail, done.models, modelActions)}
+        ${step(3, "Add your first project", "Add a folder that Kodiak may read. You choose its permission level.", done.project, projectActions)}
+        ${step(4, "Run your first task", "Describe one change and send it. Kodiak pauses for your approval.", done.task, taskActions)}
+      </ol>
+      ${
+        !cfg.wiki_configured
+          ? `<p class="setup-checklist__foot">Optional: <button type="button" class="setup-checklist__link" id="setup-benchbear-btn">set up BenchBear</button> for project docs and inventory.</p>`
+          : ""
+      }
+    </section>`;
+}
+
+async function refreshHealth(): Promise<void> {
+  try {
+    state.health = await invoke<HealthStatus>("check_health");
+    state.uiBannerInfo = "Health checked.";
+    renderApp();
+  } catch (err) {
+    state.uiBannerError = String(err);
+    renderApp();
+  }
+}
+
+async function openRunLogForTask(taskId: string): Promise<void> {
+  try {
+    const res = await invoke<TaskRunLogResponse>("get_task_run_log", { taskId });
+    state.activeRunLog = res;
+    state.paletteOpen = false;
+    renderApp();
+  } catch (err) {
+    state.uiBannerError = `Failed to load run log: ${err}`;
+    renderApp();
+  }
+}
+
+function firstPendingCard(): { taskId: string; cardId: string } | null {
+  const task = state.currentTask;
+  const card = task?.action_cards.find((c) => c.status === "pending_approval");
+  if (!task || !card) return null;
+  return { taskId: task.task_id, cardId: card.card_id };
+}
+
+async function approveFirstPending(): Promise<void> {
+  const pending = firstPendingCard();
+  if (!pending) {
+    state.uiBannerInfo = "No change is waiting for approval in this task.";
+    renderApp();
+    return;
+  }
+  try {
+    const updated = await invoke<TaskRecord>("approve_card", pending);
+    state.currentTask = updated;
+    await refreshAllState();
+  } catch (err) {
+    state.uiBannerError = String(err);
+    renderApp();
+  }
+}
+
+async function rejectFirstPending(): Promise<void> {
+  const pending = firstPendingCard();
+  if (!pending) {
+    state.uiBannerInfo = "No change is waiting for approval in this task.";
+    renderApp();
+    return;
+  }
+  try {
+    const updated = await invoke<TaskRecord>("reject_card", {
+      ...pending,
+      reason: "Rejected by keyboard shortcut",
+    });
+    state.currentTask = updated;
+    await refreshAllState();
+  } catch (err) {
+    state.uiBannerError = String(err);
+    renderApp();
+  }
+}
+
+/// Every item the command palette can show.
+function paletteItems(): PaletteItem[] {
+  const items: PaletteItem[] = [];
+  const cfg = state.config;
+  const query = state.paletteQuery.trim().toLowerCase();
+
+  for (const entry of cfg?.whitelist ?? []) {
+    const name = entry.path.split("/").filter(Boolean).pop() ?? entry.path;
+    items.push({
+      kind: "project",
+      label: name,
+      detail: `${entry.path} · ${entry.level}`,
+      run: () => void activateProject(entry.path),
+    });
+  }
+
+  // Show the newest 40 by default. A typed query searches the whole history.
+  const sortedTasks = [...state.history].sort((a, b) => b.timestamp.localeCompare(a.timestamp));
+  const tasks = query ? sortedTasks : sortedTasks.slice(0, 40);
+  for (const task of tasks) {
+    const projectName = task.project_dir.split("/").filter(Boolean).pop() ?? task.project_dir;
+    items.push({
+      kind: "task",
+      label: taskTitle(task),
+      detail: `${projectName} · ${task.timestamp.slice(0, 10)} · ${truncate(task.prompt, 60)}`,
+      search: [
+        task.title ?? "",
+        task.prompt,
+        ...(task.followup_notes ?? []),
+        task.plan?.goal ?? "",
+      ].join(" "),
+      run: () => openTaskReadOnly(task.task_id),
+    });
+  }
+
+  for (const memory of state.memories) {
+    if (isRecipeMemory(memory)) continue;
+    const tags = memory.tags?.length ? ` · ${memory.tags.join(", ")}` : "";
+    items.push({
+      kind: "memory",
+      label: memory.title,
+      detail: `${memory.scope}${tags}`,
+      search: [memory.title, memory.body, memory.scope, ...(memory.tags ?? [])].join(" "),
+      run: () => openMemoryView(memory.id),
+    });
+  }
+
+  // Journal entries join the search only after two typed characters, so the
+  // default palette stays short.
+  if (query.length >= 2) {
+    const terms = query.split(/\s+/).filter(Boolean);
+    let added = 0;
+    for (const entry of [...state.journal].reverse().slice(0, 200)) {
+      const sentence = htmlToText(journalSentenceHtml(entry));
+      const haystack = `${sentence} ${entry.reason ?? ""} ${entry.target_path ?? ""} ${
+        entry.decision ?? ""
+      }`.toLowerCase();
+      if (!terms.every((term) => haystack.includes(term))) continue;
+      const task = state.history.find((h) => h.task_id === entry.task_id);
+      items.push({
+        kind: "journal",
+        label: truncate(sentence, 120),
+        detail: task ? `Journal · ${taskTitle(task)}` : "Journal · system",
+        search: `${entry.reason ?? ""} ${entry.target_path ?? ""} ${entry.decision ?? ""}`,
+        run: () => {
+          if (task) {
+            void openTaskReadOnly(entry.task_id);
+            return;
+          }
+          state.journalCollapsed = false;
+          goToTab("settings", "audit-trail-panel");
+        },
+      });
+      added++;
+      if (added >= 25) break;
+    }
+  }
+
+  items.push(
+    {
+      kind: "setting",
+      label: "Open Settings",
+      detail: "Projects, providers, permissions and updates",
+      run: () => goToTab("settings"),
+    },
+    {
+      kind: "setting",
+      label: "Appearance",
+      detail: "Theme and custom CSS",
+      run: () => goToTab("settings", "appearance-settings-section"),
+    },
+    {
+      kind: "setting",
+      label: "Software Updates",
+      detail: "Check for a new Kodiak release",
+      run: () => goToTab("settings", "updates-settings-section"),
+    },
+    {
+      kind: "setting",
+      label: "Dashboard",
+      detail: "Projects, Git state and telemetry",
+      run: () => goToTab("dashboard"),
+    },
+    {
+      kind: "setting",
+      label: "About Kodiak",
+      detail: "Version, charter and credits",
+      run: () => goToTab("about"),
+    }
+  );
+  if (cfg?.wiki_enabled !== false) {
+    items.push({
+      kind: "setting",
+      label: "BenchBear",
+      detail: "Project wiki and inventory",
+      run: () => goToTab("wiki"),
+    });
+  }
+
+  items.push(
+    {
+      kind: "action",
+      label: "New task",
+      detail: "Clear the workbench and focus the prompt",
+      run: startNewTask,
+    },
+    {
+      kind: "action",
+      label: "New memory",
+      detail: "Save a note for this project or all projects",
+      run: openNewMemoryModal,
+    },
+    {
+      kind: "action",
+      label: "Project recipes",
+      detail: "Save short prompts for the active project",
+      run: openRecipesDialog,
+    },
+    {
+      kind: "action",
+      label: "Project approvals",
+      detail: "Every pending card in the project, by task and file",
+      run: () => void openProjectApprovals(),
+    },
+    {
+      kind: "action",
+      label: "Refresh health",
+      detail: "Check the bridge, Ollama and BenchBear",
+      run: refreshHealth,
+    },
+    {
+      kind: "action",
+      label: "Keyboard shortcuts",
+      detail: "See every key in one place",
+      run: openShortcutsHelp,
+    },
+    {
+      kind: "action",
+      label: "Setup checklist",
+      detail: "Bridge, models, first project and first task",
+      run: openSetupChecklist,
+    }
+  );
+  if (state.currentTask) {
+    items.push({
+      kind: "action",
+      label: "Open run log",
+      detail: "Diagnostic log for the open task",
+      run: () => openRunLogForTask(state.currentTask!.task_id),
+    });
+  }
+  if (firstPendingCard()) {
+    items.push(
+      {
+        kind: "action",
+        label: "Approve first pending change",
+        detail: "Run the first change that waits for you",
+        run: approveFirstPending,
+      },
+      {
+        kind: "action",
+        label: "Reject first pending change",
+        detail: "Discard the first change that waits for you",
+        run: rejectFirstPending,
+      }
+    );
+  }
+  return items;
+}
+
+function filteredPaletteItems(): PaletteItem[] {
+  const query = state.paletteQuery.trim().toLowerCase();
+  const items = paletteItems();
+  if (!query) return items;
+  const terms = query.split(/\s+/);
+  return items
+    .filter((item) =>
+      terms.every((term) =>
+        `${item.kind} ${item.label} ${item.detail} ${item.search ?? ""}`.toLowerCase().includes(term)
+      )
+    )
+    .sort((a, b) => {
+      const aStart = a.label.toLowerCase().startsWith(query) ? 0 : 1;
+      const bStart = b.label.toLowerCase().startsWith(query) ? 0 : 1;
+      return aStart - bStart;
+    });
+}
+
+function renderPaletteList(): string {
+  const items = filteredPaletteItems();
+  if (items.length === 0) {
+    return `<div class="palette-empty">No matches for "${escapeHtml(state.paletteQuery)}".</div>`;
+  }
+  if (state.paletteIndex >= items.length) state.paletteIndex = items.length - 1;
+  return items
+    .map(
+      (item, index) => `
+      <button type="button" class="palette-item ${index === state.paletteIndex ? "is-active" : ""}" data-palette-index="${index}">
+        <span class="palette-kind">${escapeHtml(item.kind)}</span>
+        <span class="palette-text">
+          <span class="palette-label">${escapeHtml(item.label)}</span>
+          <span class="palette-detail">${escapeHtml(item.detail)}</span>
+        </span>
+      </button>`
+    )
+    .join("");
+}
+
+/// Small in-app list of every keyboard shortcut. Keep it equal to the README table.
+/// One task attempt as a column: plan, files, and check result.
+function renderCompareColumn(task: TaskRecord): string {
+  const cards = storyCards(task);
+  const files = new Map<string, string>();
+  for (const card of cards) {
+    if (
+      card.action_class === "create" ||
+      card.action_class === "overwrite" ||
+      card.action_class === "mkdir"
+    ) {
+      files.set(card.target_path.trim(), card.status);
+    }
+  }
+  const steps = task.plan?.steps ?? [];
+  const verdict = task.verification?.verdict ?? "no check";
+  const title =
+    [(task.title ?? "").trim(), task.plan?.goal?.trim() ?? "", task.prompt.trim()].find(
+      (text) => text.length > 0
+    ) ?? "Untitled task";
+  const fileRows = [...files.entries()]
+    .map(
+      ([path, status]) =>
+        `<li><span class="mono">${escapeHtml(path)}</span> <span class="muted">${escapeHtml(
+          status.replace(/_/g, " ")
+        )}</span></li>`
+    )
+    .join("");
+
+  return `<div class="compare-column">
+      <h3 class="compare-column__title">${escapeHtml(truncate(title, 90))}</h3>
+      <p class="muted compare-column__meta">${escapeHtml(
+        task.timestamp.slice(0, 10)
+      )} · ${escapeHtml(task.task_id)}</p>
+      <h4>Plan</h4>
+      ${
+        task.plan
+          ? `<p style="margin:0 0 0.3rem;">${escapeHtml(task.plan.goal)}</p>
+             ${
+               steps.length > 0
+                 ? `<ol class="compare-column__list">${steps
+                     .map((step) => `<li>${escapeHtml(step.title)}</li>`)
+                     .join("")}</ol>`
+                 : `<p class="muted" style="margin:0; font-size:0.82rem;">The plan has no steps.</p>`
+             }`
+          : `<p class="muted" style="margin:0; font-size:0.82rem;">The task has no plan.</p>`
+      }
+      <h4>Files</h4>
+      ${
+        files.size > 0
+          ? `<ul class="compare-column__list">${fileRows}</ul>`
+          : `<p class="muted" style="margin:0; font-size:0.82rem;">No files changed.</p>`
+      }
+      <h4>Check</h4>
+      <p style="margin:0 0 0.25rem;"><span class="${verdictBadgeClass(verdict)}">${escapeHtml(
+        verdict.toUpperCase()
+      )}</span></p>
+      ${
+        task.verification?.rationale
+          ? `<p class="muted" style="margin:0; font-size:0.82rem;">${escapeHtml(
+              truncate(task.verification.rationale, 260)
+            )}</p>`
+          : ""
+      }
+    </div>`;
+}
+
+/// Side-by-side view of the open task and another task in the same project.
+/// Everything comes from the loaded history, so nothing leaves the machine.
+function renderCompareDialog(): string {
+  if (!state.compareOpen) return "";
+  const base = state.currentTask;
+  if (!base) return "";
+  const others = state.history
+    .filter((task) => task.project_dir === base.project_dir && task.task_id !== base.task_id)
+    .sort((a, b) => b.timestamp.localeCompare(a.timestamp))
+    .slice(0, 20);
+  const picked = state.compareWithTaskId
+    ? others.find((task) => task.task_id === state.compareWithTaskId) ?? null
+    : null;
+
+  const picker = `<div class="compare-pick-list">
+      ${
+        others.length > 0
+          ? others
+              .map((task) => {
+                const title =
+                  [(task.title ?? "").trim(), task.prompt.trim()].find((text) => text.length > 0) ??
+                  "Untitled task";
+                const verdict = task.verification?.verdict ?? "no check";
+                return `<button type="button" class="compare-pick-btn" data-task-id="${escapeHtml(
+                  task.task_id
+                )}">
+                    <span class="compare-pick-btn__title">${escapeHtml(truncate(title, 90))}</span>
+                    <span class="muted">${escapeHtml(task.timestamp.slice(0, 10))} · ${escapeHtml(
+                  verdict
+                )}</span>
+                  </button>`;
+              })
+              .join("")
+          : `<p class="muted">This project has no other task to compare yet.</p>`
+      }
+    </div>`;
+
+  return `
+    <div class="modal-backdrop" id="compare-backdrop">
+      <div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="compare-title" style="max-inline-size: 900px; width: 100%;">
+        <div class="row-between" style="border-block-end: 1px solid var(--wiki-border); padding-block-end: 0.5rem; margin-block-end: 0.75rem;">
+          <h2 id="compare-title" class="panel-title">Compare two attempts</h2>
+          <div class="row-inline">
+            ${
+              picked
+                ? `<button type="button" class="btn btn--sm" id="compare-back-btn">Pick another</button>`
+                : ""
+            }
+            <button type="button" class="btn btn--sm" id="compare-close-btn">Close</button>
+          </div>
+        </div>
+        ${
+          picked
+            ? `<p class="muted" style="font-size:0.82rem; margin-block-end:0.6rem;">Same project: <span class="mono">${escapeHtml(
+                base.project_dir
+              )}</span></p>
+               <div class="compare-grid">${renderCompareColumn(base)}${renderCompareColumn(
+                picked
+              )}</div>`
+            : `<p class="muted" style="font-size:0.84rem; margin-block-end:0.5rem;">Pick the other attempt in <span class="mono">${escapeHtml(
+                base.project_dir
+              )}</span>.</p>${picker}`
+        }
+      </div>
+    </div>`;
+}
+
+/// Pending cards in the active project, for the header button.
 function activeProjectPendingCount(): number {
   const project = state.config?.active_project ?? "";
   return (state.unifiedInbox?.items ?? []).filter(
@@ -6896,6 +8749,7 @@ async function refreshProjectApprovals(): Promise<void> {
 }
 
 async function openProjectApprovals(): Promise<void> {
+  state.paletteOpen = false;
   state.projectApprovalsOpen = true;
   state.projectApprovalsNote = null;
   state.projectApprovalsReject = null;
@@ -7090,7 +8944,453 @@ function renderProjectApprovalsDialog(): string {
     </div>`;
 }
 
+function renderShortcutsHelp(): string {
+  if (!state.shortcutsHelpOpen) return "";
+  const rows: Array<[string, string]> = [
+    ["Ctrl + K", "Open or close the command palette"],
+    ["Ctrl + Enter", "Send the current prompt"],
+    ["Ctrl + Shift + A", "Approve the first pending change in the open task"],
+    ["Ctrl + Shift + D", "Reject the first pending change in the open task"],
+    ["Ctrl + 1 to 5", "Workbench, Dashboard, BenchBear, Settings, About"],
+    ["Ctrl + L", "Open the run log of the current task"],
+    ["Ctrl + ,", "Open Settings"],
+    ["Ctrl + W", "Open BenchBear (when installed)"],
+    ["Esc", "Close the command palette, context menu, dialog, wizard, or queue drawer"],
+  ];
+
+  return `
+    <div class="modal-backdrop" id="shortcuts-help-backdrop">
+      <div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="shortcuts-help-title" style="max-inline-size: 580px; width: 100%;">
+        <div class="row-between" style="border-block-end: 1px solid var(--wiki-border); padding-block-end: 0.5rem; margin-block-end: 0.75rem;">
+          <h2 id="shortcuts-help-title" class="panel-title">Keyboard shortcuts</h2>
+          <button type="button" class="btn btn--sm" id="shortcuts-help-close-btn">Close</button>
+        </div>
+        <table class="shortcuts-help__table">
+          <tbody>
+            ${rows
+              .map(
+                ([keys, action]) => `<tr><td><span class="kbd">${escapeHtml(
+                  keys
+                )}</span></td><td>${escapeHtml(action)}</td></tr>`
+              )
+              .join(" ")}
+          </tbody>
+        </table>
+        <p class="muted" style="font-size:0.78rem; margin-block-start:0.75rem;">Use Cmd in place of Ctrl on macOS. This list also lives in the README.</p>
+      </div>
+    </div>`;
+}
+
+function openShortcutsHelp(): void {
+  state.paletteOpen = false;
+  state.shortcutsHelpOpen = true;
+  renderApp();
+}
+
+function renderCommandPalette(): string {
+  if (!state.paletteOpen) return "";
+  return `
+    <div class="palette-overlay" id="palette-overlay">
+      <div class="palette" role="dialog" aria-modal="true" aria-label="Command palette">
+        <div class="palette-search">
+          <input id="palette-input" class="palette-input" type="text" placeholder="Search prompts, task titles, memories and journal" autocomplete="off" spellcheck="false" />
+          <span class="palette-hint">Esc to close</span>
+        </div>
+        <div class="palette-list" id="palette-list">${renderPaletteList()}</div>
+        <div class="palette-footer"><span>Up and Down to move</span><span>Enter to run</span></div>
+      </div>
+    </div>`;
+}
+
+function openPalette(): void {
+  state.shortcutsHelpOpen = false;
+  state.paletteOpen = true;
+  state.paletteQuery = "";
+  state.paletteIndex = 0;
+  renderApp();
+}
+
+function closePalette(): void {
+  if (!state.paletteOpen) return;
+  state.paletteOpen = false;
+  renderApp();
+}
+
+function runPaletteItem(index: number): void {
+  const item = filteredPaletteItems()[index];
+  if (!item) return;
+  state.paletteOpen = false;
+  renderApp();
+  void item.run();
+}
+
+function updatePaletteSelection(): void {
+  document.querySelectorAll<HTMLElement>("[data-palette-index]").forEach((el) => {
+    el.classList.toggle("is-active", Number(el.getAttribute("data-palette-index")) === state.paletteIndex);
+  });
+  document.querySelector<HTMLElement>(".palette-item.is-active")?.scrollIntoView({ block: "nearest" });
+}
+
+function movePalette(delta: number): void {
+  const count = filteredPaletteItems().length;
+  if (count === 0) return;
+  state.paletteIndex = (state.paletteIndex + delta + count) % count;
+  updatePaletteSelection();
+}
+
+/// Close the topmost open overlay. Returns true when something closed.
+function closeTopOverlay(): boolean {
+  const contextMenu = document.getElementById("kodiak-context-menu");
+  if (contextMenu) {
+    contextMenu.remove();
+    return true;
+  }
+
+  if (state.shortcutsHelpOpen) {
+    state.shortcutsHelpOpen = false;
+    renderApp();
+    return true;
+  }
+
+  if (state.projectApprovalsOpen) {
+    state.projectApprovalsOpen = false;
+    renderApp();
+    return true;
+  }
+
+  if (state.compareOpen) {
+    state.compareOpen = false;
+    state.compareWithTaskId = null;
+    renderApp();
+    return true;
+  }
+
+  const projectDialog = document.getElementById("create-project-dialog") as HTMLDialogElement | null;
+  if (projectDialog?.open) {
+    projectDialog.close("cancel");
+    return true;
+  }
+
+  if (state.wikiAiModalOpen) {
+    state.wikiAiModalOpen = false;
+    renderApp();
+    return true;
+  }
+  if (state.activeRunLog) {
+    state.activeRunLog = null;
+    renderApp();
+    return true;
+  }
+  if (state.activeMemoryModal) {
+    state.activeMemoryModal = null;
+    renderApp();
+    return true;
+  }
+  if (state.pendingDeleteMemoryId) {
+    state.pendingDeleteMemoryId = null;
+    renderApp();
+    return true;
+  }
+  if (state.recipesOpen) {
+    state.recipesOpen = false;
+    state.recipeDraft = null;
+    renderApp();
+    return true;
+  }
+  if (state.pendingDeleteId) {
+    state.pendingDeleteId = null;
+    renderApp();
+    return true;
+  }
+  if (state.wikiWizardOpen) {
+    state.wikiWizardOpen = false;
+    renderApp();
+    return true;
+  }
+  if (state.queueDrawerOpen) {
+    state.queueDrawerOpen = false;
+    renderApp();
+    return true;
+  }
+  return false;
+}
+
+function handleGlobalKeydown(e: KeyboardEvent): void {
+  const mod = e.ctrlKey || e.metaKey;
+  const key = e.key.toLowerCase();
+
+  if (mod && !e.shiftKey && !e.altKey && key === "k") {
+    e.preventDefault();
+    if (state.paletteOpen) closePalette();
+    else openPalette();
+    return;
+  }
+
+  if (state.paletteOpen) {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      closePalette();
+    } else if (e.key === "ArrowDown") {
+      e.preventDefault();
+      movePalette(1);
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      movePalette(-1);
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      runPaletteItem(state.paletteIndex);
+    }
+    return;
+  }
+
+  if (!mod) {
+    if (e.key === "Escape") {
+      if (closeTopOverlay()) e.preventDefault();
+    }
+    return;
+  }
+
+  if (e.altKey) return;
+  if (e.shiftKey) {
+    if (key === "a") {
+      e.preventDefault();
+      void approveFirstPending();
+    } else if (key === "d") {
+      e.preventDefault();
+      void rejectFirstPending();
+    }
+    return;
+  }
+  switch (key) {
+    case "1":
+      e.preventDefault();
+      goToTab("workbench");
+      break;
+    case "2":
+      e.preventDefault();
+      goToTab("dashboard");
+      break;
+    case "3":
+      e.preventDefault();
+      goToTab("wiki");
+      break;
+    case "4":
+      e.preventDefault();
+      goToTab("settings");
+      break;
+    case "5":
+      e.preventDefault();
+      goToTab("about");
+      break;
+    case "l":
+      e.preventDefault();
+      if (state.currentTask) void openRunLogForTask(state.currentTask.task_id);
+      break;
+    case ",":
+      e.preventDefault();
+      goToTab("settings");
+      break;
+    case "w":
+      e.preventDefault();
+      goToTab("wiki");
+      break;
+  }
+}
+
+async function openWikiWizard(): Promise<void> {
+  try {
+    const info = await invoke<WikiSetupInfo>("get_wiki_setup_info");
+    state.wikiWizardInfo = info;
+    if (info.projects_dir) {
+      state.wikiWizardProjectsDir = info.projects_dir;
+    }
+    state.wikiWizardDetected = info.detected_projects || [];
+    state.wikiWizardEnableService = info.service_enabled ?? true;
+  } catch (err) {
+    console.warn("Failed to get wiki setup info:", err);
+    if (!state.wikiWizardProjectsDir) {
+      state.wikiWizardProjectsDir = state.config?.projects_dir || "~/Projects";
+    }
+  }
+  state.wikiWizardStep = 1;
+  state.wikiWizardOpen = true;
+  renderApp();
+}
+
+async function skipWikiSetup(): Promise<void> {
+  try {
+    const updated = await invoke<AppConfig>("set_wiki_enabled", { enabled: false });
+    state.config = updated;
+    state.wikiWizardOpen = false;
+    if (state.tab === "wiki") {
+      state.tab = "workbench";
+    }
+    state.uiBannerInfo = "BenchBear skipped. The navigation tab has been hidden. You can enable it anytime in Settings.";
+    await refreshAllState();
+  } catch (err) {
+    state.uiBannerError = `Failed to skip wiki: ${String(err)}`;
+    renderApp();
+  }
+}
+
+async function scanWizardProjectsDir(dirPath: string): Promise<void> {
+  state.wikiWizardScanning = true;
+  renderApp();
+  try {
+    const detected = await invoke<string[]>("detect_projects_in_dir", { dirPath });
+    state.wikiWizardDetected = detected;
+  } catch (err) {
+    state.uiBannerError = `Failed to scan directory: ${String(err)}`;
+  } finally {
+    state.wikiWizardScanning = false;
+    renderApp();
+  }
+}
+
+async function completeWikiWizard(): Promise<void> {
+  state.wikiWizardSaving = true;
+  renderApp();
+  try {
+    const payload: WikiSetupPayload = {
+      enable_wiki: true,
+      projects_dir: state.wikiWizardProjectsDir,
+      add_to_whitelist: state.wikiWizardAddToWhitelist,
+      enable_service: state.wikiWizardEnableService,
+      start_now: state.wikiWizardStartNow,
+    };
+    const updated = await invoke<AppConfig>("complete_wiki_setup", { payload });
+    state.config = updated;
+    state.wikiWizardOpen = false;
+    state.tab = "wiki";
+    state.uiBannerInfo = "BenchBear setup complete! Repositories cataloged and wiki started.";
+    await refreshAllState();
+  } catch (err) {
+    state.uiBannerError = `Wiki setup error: ${String(err)}`;
+  } finally {
+    state.wikiWizardSaving = false;
+    renderApp();
+  }
+}
+
+async function toggleWikiFeature(): Promise<void> {
+  if (!state.config) return;
+  const target = !(state.config.wiki_enabled !== false);
+  try {
+    const updated = await invoke<AppConfig>("set_wiki_enabled", { enabled: target });
+    state.config = updated;
+    if (!target && state.tab === "wiki") {
+      state.tab = "workbench";
+    }
+    state.uiBannerInfo = target
+      ? "BenchBear enabled. The navigation tab is now restored."
+      : "BenchBear disabled. The navigation tab has been hidden.";
+    await refreshAllState();
+  } catch (err) {
+    state.uiBannerError = `Failed to toggle wiki: ${String(err)}`;
+    renderApp();
+  }
+}
+
+function bindCascadeButtons(): void {
+  document.querySelectorAll<HTMLButtonElement>(".btn-cascade-up").forEach((btn) => {
+    btn.addEventListener("click", async (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (!state.config) return;
+      const idx = Number(btn.getAttribute("data-idx"));
+      if (Number.isNaN(idx) || idx <= 0) return;
+
+      const order = getCanonicalCascadeOrder(state.config);
+      if (idx >= order.length) return;
+
+      const tmp = order[idx - 1];
+      order[idx - 1] = order[idx];
+      order[idx] = tmp;
+
+      if (!state.config.cascade) {
+        state.config.cascade = { enabled: false, consent: false, order: [] };
+      }
+      state.config.cascade.order = order;
+
+      const listEl = document.getElementById("cascade-order-list");
+      if (listEl) {
+        listEl.innerHTML = renderCascadeOrderList(state.config);
+        bindCascadeButtons();
+      } else {
+        renderApp();
+      }
+
+      try {
+        state.config = await invoke<AppConfig>("update_config", { newConfig: state.config });
+      } catch (err) {
+        console.error("Failed to persist cascade order:", err);
+      }
+    });
+  });
+
+  document.querySelectorAll<HTMLButtonElement>(".btn-cascade-down").forEach((btn) => {
+    btn.addEventListener("click", async (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (!state.config) return;
+      const idx = Number(btn.getAttribute("data-idx"));
+      const order = getCanonicalCascadeOrder(state.config);
+      if (Number.isNaN(idx) || idx < 0 || idx >= order.length - 1) return;
+
+      const tmp = order[idx + 1];
+      order[idx + 1] = order[idx];
+      order[idx] = tmp;
+
+      if (!state.config.cascade) {
+        state.config.cascade = { enabled: false, consent: false, order: [] };
+      }
+      state.config.cascade.order = order;
+
+      const listEl = document.getElementById("cascade-order-list");
+      if (listEl) {
+        listEl.innerHTML = renderCascadeOrderList(state.config);
+        bindCascadeButtons();
+      } else {
+        renderApp();
+      }
+
+      try {
+        state.config = await invoke<AppConfig>("update_config", { newConfig: state.config });
+      } catch (err) {
+        console.error("Failed to persist cascade order:", err);
+      }
+    });
+  });
+}
+
 function bindEvents(): void {
+  // Command palette
+  document.getElementById("command-palette-btn")?.addEventListener("click", () => openPalette());
+  document.getElementById("palette-overlay")?.addEventListener("click", (e) => {
+    if (e.target === e.currentTarget) closePalette();
+  });
+  const paletteInput = document.getElementById("palette-input") as HTMLInputElement | null;
+  paletteInput?.addEventListener("input", () => {
+    state.paletteQuery = paletteInput.value;
+    state.paletteIndex = 0;
+    const list = document.getElementById("palette-list");
+    if (list) list.innerHTML = renderPaletteList();
+  });
+  const paletteList = document.getElementById("palette-list");
+  paletteList?.addEventListener("click", (ev) => {
+    const target = (ev.target as HTMLElement).closest<HTMLElement>("[data-palette-index]");
+    if (target) runPaletteItem(Number(target.getAttribute("data-palette-index")));
+  });
+  paletteList?.addEventListener("mousemove", (ev) => {
+    const target = (ev.target as HTMLElement).closest<HTMLElement>("[data-palette-index]");
+    if (!target) return;
+    const index = Number(target.getAttribute("data-palette-index"));
+    if (index !== state.paletteIndex) {
+      state.paletteIndex = index;
+      updatePaletteSelection();
+    }
+  });
+
   // Global Clipboard copy click handler
   document.querySelectorAll<HTMLElement>("[data-copy-text]").forEach((btn) => {
     btn.addEventListener("click", async (ev) => {
@@ -7153,20 +9453,7 @@ function bindEvents(): void {
   });
 
   // Open New Memory modal
-  const handleOpenNewMemory = () => {
-    state.activeMemoryModal = {
-      id: "",
-      title: "",
-      tags: [],
-      scope: state.config?.active_project ? `project:${state.config.active_project}` : "global",
-      cloud_share: false,
-      updated: new Date().toISOString(),
-      body: "",
-      warning: null,
-    };
-    state.isEditingMemory = true;
-    renderApp();
-  };
+  const handleOpenNewMemory = openNewMemoryModal;
   document.getElementById("add-memory-btn")?.addEventListener("click", handleOpenNewMemory);
   document.getElementById("quick-new-memory-btn")?.addEventListener("click", handleOpenNewMemory);
 
@@ -7263,6 +9550,313 @@ function bindEvents(): void {
     }
   });
 
+  // Catch me up: five-line recap from the local model
+  document.querySelectorAll<HTMLElement>(".compare-open-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.compareOpen = true;
+      state.compareWithTaskId = null;
+      renderApp();
+    });
+  });
+  document.getElementById("compare-close-btn")?.addEventListener("click", () => {
+    state.compareOpen = false;
+    state.compareWithTaskId = null;
+    renderApp();
+  });
+  document.getElementById("compare-back-btn")?.addEventListener("click", () => {
+    state.compareWithTaskId = null;
+    renderApp();
+  });
+  document.getElementById("compare-backdrop")?.addEventListener("click", (e) => {
+    if (e.target === e.currentTarget) {
+      state.compareOpen = false;
+      state.compareWithTaskId = null;
+      renderApp();
+    }
+  });
+
+  // Project-wide approval panel
+  document.getElementById("project-approvals-btn")?.addEventListener("click", () => {
+    void openProjectApprovals();
+  });
+  document.getElementById("project-approvals-close-btn")?.addEventListener("click", () => {
+    state.projectApprovalsOpen = false;
+    renderApp();
+  });
+  document.getElementById("project-approvals-refresh-btn")?.addEventListener("click", () => {
+    state.projectApprovalsBusy = true;
+    renderApp();
+    void refreshProjectApprovals();
+  });
+  document.getElementById("project-approvals-backdrop")?.addEventListener("click", (e) => {
+    if (e.target === e.currentTarget) {
+      state.projectApprovalsOpen = false;
+      renderApp();
+    }
+  });
+  document.getElementById("project-approvals-approve-all-btn")?.addEventListener("click", async () => {
+    if (state.projectApprovalsBusy) return;
+    state.projectApprovalsBusy = true;
+    renderApp();
+    try {
+      const res = await invoke<TaskApprovalResult>("approve_project_safe_cards", {
+        projectDir: state.config?.active_project ?? "",
+      });
+      const parts = [`${res.approved_count} safe change(s) approved across the project`];
+      if (res.skipped_count > 0) parts.push(`${res.skipped_count} left for review`);
+      if (res.failed_count > 0) parts.push(`${res.failed_count} failed`);
+      state.projectApprovalsNote = { text: `${parts.join(", ")}.`, tone: "info" };
+      await refreshAllState();
+      await refreshProjectApprovals();
+    } catch (err) {
+      state.projectApprovalsBusy = false;
+      state.projectApprovalsNote = { text: `Approve failed: ${String(err)}`, tone: "error" };
+      renderApp();
+    }
+  });
+  document.querySelectorAll<HTMLElement>(".pa-approve-file-btn").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const taskId = btn.getAttribute("data-task-id");
+      const targetPath = btn.getAttribute("data-file-path");
+      if (!taskId || !targetPath || state.projectApprovalsBusy) return;
+      state.projectApprovalsBusy = true;
+      renderApp();
+      try {
+        const res = await invoke<FileApprovalResult>("approve_file_cards", { taskId, targetPath });
+        const parts = [`${res.approved_count} safe change(s) approved in ${targetPath}`];
+        if (res.skipped_count > 0) parts.push(`${res.skipped_count} left for review`);
+        if (res.failed_count > 0) parts.push(`${res.failed_count} failed`);
+        state.projectApprovalsNote = { text: `${parts.join(", ")}.`, tone: "info" };
+        await refreshAllState();
+        await refreshProjectApprovals();
+      } catch (err) {
+        state.projectApprovalsBusy = false;
+        state.projectApprovalsNote = { text: `Approve failed: ${String(err)}`, tone: "error" };
+        renderApp();
+      }
+    });
+  });
+  const rejectCard = async (btn: HTMLElement) => {
+    const taskId = btn.getAttribute("data-task-id");
+    const cardId = btn.getAttribute("data-card-id");
+    if (!taskId || !cardId || state.projectApprovalsBusy) return;
+    const input = btn.parentElement?.querySelector<HTMLInputElement>(".pa-reject-input");
+    const reason = (input?.value ?? "").trim().slice(0, 160);
+    state.projectApprovalsBusy = true;
+    state.projectApprovalsReject = null;
+    renderApp();
+    try {
+      const rejected = await invoke<number>("batch_reject_cards", {
+        targets: [{ task_id: taskId, card_id: cardId }],
+        reason,
+      });
+      state.projectApprovalsNote = {
+        text:
+          rejected > 0
+            ? `Rejected 1 card. ${reason ? `Reason: ${reason}.` : "No reason given."}`
+            : "The card was not rejected.",
+        tone: "info",
+      };
+      await refreshAllState();
+      await refreshProjectApprovals();
+    } catch (err) {
+      state.projectApprovalsBusy = false;
+      state.projectApprovalsNote = { text: `Reject failed: ${String(err)}`, tone: "error" };
+      renderApp();
+    }
+  };
+
+  document.querySelectorAll<HTMLElement>(".pa-reject-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const taskId = btn.getAttribute("data-task-id");
+      const cardId = btn.getAttribute("data-card-id");
+      if (!taskId || !cardId) return;
+      state.projectApprovalsReject = {
+        cardKey: `${taskId}::${cardId}`,
+        taskId,
+        cardId,
+      };
+      renderApp();
+      requestAnimationFrame(() => {
+        document
+          .querySelector<HTMLInputElement>("#project-approvals-backdrop .pa-reject-input")
+          ?.focus();
+      });
+    });
+  });
+  document.querySelectorAll<HTMLElement>(".pa-reject-confirm-btn").forEach((btn) => {
+    btn.addEventListener("click", () => void rejectCard(btn));
+  });
+  document.querySelectorAll<HTMLElement>(".pa-reject-cancel-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.projectApprovalsReject = null;
+      renderApp();
+    });
+  });
+  // The same presets as the Queue form. A click fills the field, and the user
+  // still confirms the reject.
+  document.querySelectorAll<HTMLElement>(".pa-reject-preset").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const input = document.querySelector<HTMLInputElement>(".pa-reject-input");
+      if (!input) return;
+      input.value = btn.getAttribute("data-reason") ?? "";
+      input.focus();
+    });
+  });
+  document.querySelectorAll<HTMLInputElement>(".pa-reject-input").forEach((input) => {
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        const confirmBtn = input.parentElement?.querySelector<HTMLElement>(".pa-reject-confirm-btn");
+        if (confirmBtn) void rejectCard(confirmBtn);
+      } else if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        state.projectApprovalsReject = null;
+        renderApp();
+      }
+    });
+  });
+  document.querySelectorAll<HTMLElement>(".compare-pick-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.compareWithTaskId = btn.getAttribute("data-task-id");
+      renderApp();
+    });
+  });
+
+  document.querySelectorAll<HTMLElement>(".export-report-btn").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const taskId = btn.getAttribute("data-task-id");
+      if (!taskId) return;
+      (btn as HTMLButtonElement).disabled = true;
+      try {
+        const path = await invoke<string>("export_task_report", { taskId });
+        const message = `Report saved to ${path} and opened.`;
+        state.uiBannerInfo = message;
+        state.uiBannerError = null;
+        state.taskActionNote = { taskId, text: message, tone: "info" };
+      } catch (err) {
+        const message = `Could not save the report: ${String(err)}`;
+        state.uiBannerError = message;
+        state.taskActionNote = { taskId, text: message, tone: "error" };
+      }
+      renderApp();
+    });
+  });
+
+  document.querySelectorAll<HTMLElement>("[data-catch-up-task]").forEach((el) => {
+    el.addEventListener("click", () => {
+      void startCatchUp(el.getAttribute("data-catch-up-task"));
+    });
+  });
+  document.getElementById("catch-up-session-btn")?.addEventListener("click", () => {
+    void startCatchUp(null);
+  });
+  document.getElementById("catch-up-close-btn")?.addEventListener("click", () => {
+    state.catchUp = null;
+    renderApp();
+  });
+
+  // Suggested next step from the project planning files
+  document.querySelectorAll<HTMLElement>("[data-use-next-step]").forEach((el) => {
+    el.addEventListener("click", () => {
+      if (!state.nextStep) return;
+      state.promptText = state.nextStep.prompt;
+      state.mentionQuery = null;
+      renderApp();
+      requestAnimationFrame(() => {
+        const input = document.getElementById("task-prompt-input") as HTMLTextAreaElement | null;
+        input?.focus();
+        input?.setSelectionRange(input.value.length, input.value.length);
+      });
+    });
+  });
+  document.getElementById("next-step-rescan-btn")?.addEventListener("click", () => {
+    void refreshNextStepSuggestion(true);
+  });
+
+  // Project recipes
+  document.querySelectorAll<HTMLElement>("[data-use-recipe]").forEach((el) => {
+    el.addEventListener("click", () => {
+      const id = el.getAttribute("data-use-recipe");
+      const recipe = state.memories.find((m) => m.id === id);
+      if (!recipe) return;
+      state.promptText = recipe.body;
+      state.mentionQuery = null;
+      renderApp();
+      requestAnimationFrame(() => {
+        const input = document.getElementById("task-prompt-input") as HTMLTextAreaElement | null;
+        input?.focus();
+        input?.setSelectionRange(input.value.length, input.value.length);
+      });
+    });
+  });
+  document.getElementById("recipe-manage-btn")?.addEventListener("click", openRecipesDialog);
+  document.getElementById("recipe-close-btn")?.addEventListener("click", () => {
+    state.recipesOpen = false;
+    state.recipeDraft = null;
+    renderApp();
+  });
+  document.getElementById("recipe-clear-btn")?.addEventListener("click", () => {
+    state.recipeDraft = null;
+    renderApp();
+  });
+  document.querySelectorAll<HTMLElement>("[data-edit-recipe]").forEach((el) => {
+    el.addEventListener("click", () => {
+      const id = el.getAttribute("data-edit-recipe");
+      const recipe = state.memories.find((m) => m.id === id);
+      if (!recipe) return;
+      state.recipeDraft = { id: recipe.id, name: recipe.title, prompt: recipe.body };
+      renderApp();
+    });
+  });
+  document.querySelectorAll<HTMLElement>("[data-remove-recipe]").forEach((el) => {
+    el.addEventListener("click", () => {
+      const id = el.getAttribute("data-remove-recipe");
+      if (id) state.pendingDeleteMemoryId = id;
+      renderApp();
+    });
+  });
+  document.getElementById("recipe-save-btn")?.addEventListener("click", async () => {
+    const name = (document.getElementById("recipe-name-input") as HTMLInputElement)?.value.trim() ?? "";
+    const prompt =
+      (document.getElementById("recipe-prompt-input") as HTMLTextAreaElement)?.value.trim() ?? "";
+    if (!name || !prompt) {
+      state.uiBannerError = "Please enter a recipe name and a prompt.";
+      renderApp();
+      return;
+    }
+    const editingId = state.recipeDraft?.id ?? "";
+    const existing = editingId ? state.memories.find((m) => m.id === editingId) : undefined;
+    const slug =
+      name
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-+|-+$/g, "")
+        .slice(0, 40) || "recipe";
+    const entry: MemoryEntry = {
+      id: editingId || `recipe-${slug}-${Date.now().toString(36)}`,
+      title: name,
+      tags: Array.from(new Set([...(existing?.tags ?? []), "recipe"])),
+      scope: `project:${state.config!.active_project}`,
+      cloud_share: existing?.cloud_share ?? false,
+      updated: new Date().toISOString(),
+      body: prompt,
+      warning: null,
+    };
+    try {
+      await invoke<MemoryEntry>("save_memory", { entry });
+      state.memories = await invoke<MemoryEntry[]>("get_memories");
+      state.recipesOpen = false;
+      state.recipeDraft = null;
+      state.uiBannerInfo = editingId ? `Recipe updated: ${name}.` : `Recipe saved: ${name}.`;
+      renderApp();
+    } catch (err) {
+      state.uiBannerError = String(err);
+      renderApp();
+    }
+  });
+
   // Delete memory confirmation
   document.querySelectorAll<HTMLElement>("[data-delete-memory]").forEach((el) => {
     el.addEventListener("click", (ev) => {
@@ -7281,6 +9875,7 @@ function bindEvents(): void {
     if (!id) return;
     try {
       state.memories = await invoke<MemoryEntry[]>("delete_memory", { id });
+      if (state.recipeDraft?.id === id) state.recipeDraft = null;
       if (state.activeMemoryModal?.id === id) {
         state.activeMemoryModal = null;
         state.isEditingMemory = false;
@@ -7665,6 +10260,16 @@ function bindEvents(): void {
     }
   });
 
+  // Status line details
+  document.getElementById("status-details-btn")?.addEventListener("click", () => {
+    state.statusDetailsOpen = !state.statusDetailsOpen;
+    renderApp();
+  });
+  document.getElementById("status-notice-btn")?.addEventListener("click", () => {
+    state.statusDetailsOpen = true;
+    renderApp();
+  });
+
   // Cruise Control toggle
   document.getElementById("cruise-toggle-btn")?.addEventListener("click", async () => {
     try {
@@ -7740,6 +10345,108 @@ function bindEvents(): void {
   document.getElementById("stage-reauth-lumo-btn")?.addEventListener("click", openLumoAuthSettings);
   document.getElementById("health-reauth-lumo-btn")?.addEventListener("click", openLumoAuthSettings);
   document.getElementById("banner-reauth-lumo-btn")?.addEventListener("click", openLumoAuthSettings);
+
+  // First-run checklist actions
+  document.getElementById("setup-checklist-hide-btn")?.addEventListener("click", () => {
+    state.setupChecklistHidden = true;
+    renderApp();
+  });
+  document.getElementById("setup-start-bridge-btn")?.addEventListener("click", () => {
+    void handleStartBridge();
+  });
+  document.getElementById("setup-reauth-btn")?.addEventListener("click", () => {
+    void openLumoAuthSettings();
+  });
+  document.getElementById("setup-refresh-models-btn")?.addEventListener("click", () => {
+    void refreshAllState();
+  });
+  document.getElementById("setup-add-project-btn")?.addEventListener("click", () => {
+    void openCreateProjectModal("project");
+  });
+  document.getElementById("setup-first-task-btn")?.addEventListener("click", focusPrompt);
+  document.getElementById("setup-benchbear-btn")?.addEventListener("click", () => {
+    void openWikiWizard();
+  });
+
+  // Diff viewer: per-file view tabs and Open in editor
+  document.querySelectorAll<HTMLButtonElement>(".file-diff__tab").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const key = btn.dataset.diffKey ?? "";
+      const view = (btn.dataset.diffView ?? "diff") as "diff" | "before" | "after";
+      state.diffViews[key] = view;
+      const root = [...document.querySelectorAll<HTMLElement>(".file-diff")].find(
+        (el) => el.dataset.diffKey === key
+      );
+      if (!root) return;
+      root
+        .querySelectorAll<HTMLButtonElement>(".file-diff__tab")
+        .forEach((b) => b.classList.toggle("is-on", b.dataset.diffView === view));
+      root
+        .querySelectorAll<HTMLElement>("[data-diff-pane]")
+        .forEach((p) => p.classList.toggle("is-hidden", p.dataset.diffPane !== view));
+      if (view === "before") void loadDiffBefore(key, btn.dataset.targetPath ?? "");
+    });
+  });
+  document.querySelectorAll<HTMLElement>(".file-diff").forEach((root) => {
+    const key = root.dataset.diffKey ?? "";
+    if (key && !(key in state.diffChanges)) void loadTaskDiff(key);
+  });
+  // Open the task behind one history line.
+  document.querySelectorAll<HTMLButtonElement>(".file-history__link").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const taskId = btn.dataset.taskId ?? "";
+      if (taskId) openTaskReadOnly(taskId);
+    });
+  });
+
+  // Read the journal for one file: which task changed it and when.
+  document.querySelectorAll<HTMLButtonElement>(".file-history-btn").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const key = btn.dataset.historyKey ?? "";
+      const projectDir = btn.dataset.project ?? "";
+      const targetPath = btn.dataset.targetPath ?? "";
+      if (!key || !projectDir || !targetPath) return;
+      state.fileHistory[key] = "loading";
+      renderApp();
+      try {
+        state.fileHistory[key] = await invoke<JournalEntry[]>("file_change_history", {
+          projectDir,
+          targetPath,
+          limit: 10,
+        });
+      } catch (err) {
+        delete state.fileHistory[key];
+        state.uiBannerError = `Could not read the file history: ${String(err)}`;
+      }
+      renderApp();
+    });
+  });
+
+  document.querySelectorAll<HTMLButtonElement>(".file-diff__open").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      void invoke("open_project_file", {
+        projectDir: btn.dataset.project ?? "",
+        targetPath: btn.dataset.target ?? "",
+      }).catch((err) => {
+        state.uiBannerError = `Could not open the file: ${String(err)}`;
+        renderApp();
+      });
+    });
+  });
+
+  // Shortcut help dialog
+  document.getElementById("shortcuts-help-close-btn")?.addEventListener("click", () => {
+    state.shortcutsHelpOpen = false;
+    renderApp();
+  });
+  document.getElementById("shortcuts-help-backdrop")?.addEventListener("click", (e) => {
+    if (e.target === e.currentTarget) {
+      state.shortcutsHelpOpen = false;
+      renderApp();
+    }
+  });
+
+  
   document.getElementById("dismiss-lumo-auth-banner-btn")?.addEventListener("click", () => {
     state.lumoAuthBannerDismissed = true;
     renderApp();
@@ -8147,6 +10854,173 @@ function bindEvents(): void {
         renderApp();
       }
     });
+  });
+
+  // Approve all safe changes in one file
+  document.querySelectorAll<HTMLElement>(".approve-file-btn").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const taskId = btn.getAttribute("data-task-id");
+      const targetPath = btn.getAttribute("data-file-path");
+      if (!taskId || !targetPath) return;
+      (btn as HTMLButtonElement).disabled = true;
+      try {
+        const res = await invoke<FileApprovalResult>("approve_file_cards", {
+          taskId,
+          targetPath,
+        });
+        const parts = [`${res.approved_count} safe change(s) approved in ${targetPath}`];
+        if (res.skipped_count > 0) parts.push(`${res.skipped_count} left for review`);
+        if (res.failed_count > 0) parts.push(`${res.failed_count} failed`);
+        const message = `${parts.join(", ")}.`;
+        state.uiBannerInfo = message;
+        state.uiBannerError = null;
+        state.taskActionNote = { taskId, text: message, tone: "info" };
+        await refreshAllState();
+        const fresh = state.history.find((h) => h.task_id === state.currentTask?.task_id);
+        if (fresh) state.currentTask = fresh;
+      } catch (err) {
+        const message = `Approve by file failed: ${String(err)}`;
+        state.uiBannerError = message;
+        state.taskActionNote = { taskId, text: message, tone: "error" };
+      }
+      renderApp();
+    });
+  });
+
+  // Approve all safe changes in the task, using the same rule as the file button
+  document.querySelectorAll<HTMLElement>(".approve-task-btn").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const taskId = btn.getAttribute("data-task-id");
+      if (!taskId) return;
+      (btn as HTMLButtonElement).disabled = true;
+      try {
+        const res = await invoke<TaskApprovalResult>("approve_task_safe_cards", { taskId });
+        const parts = [`${res.approved_count} safe change(s) approved in the task`];
+        if (res.skipped_count > 0) parts.push(`${res.skipped_count} left for review`);
+        if (res.failed_count > 0) parts.push(`${res.failed_count} failed`);
+        const message = `${parts.join(", ")}.`;
+        state.uiBannerInfo = message;
+        state.uiBannerError = null;
+        state.taskActionNote = { taskId, text: message, tone: "info" };
+        await refreshAllState();
+        const fresh = state.history.find((h) => h.task_id === state.currentTask?.task_id);
+        if (fresh) state.currentTask = fresh;
+      } catch (err) {
+        const message = `Approve in task failed: ${String(err)}`;
+        state.uiBannerError = message;
+        state.taskActionNote = { taskId, text: message, tone: "error" };
+      }
+      renderApp();
+    });
+  });
+
+  // Undo every file change from a task. A file that changed after the task
+  // stops the undo until the user confirms the overwrite.
+  const runUndo = async (taskId: string, force: boolean) => {
+    try {
+      const report = await invoke<UndoReport>("undo_task", { taskId, force });
+      if (report.conflicts.length > 0 && !force) {
+        state.undoConflicts = { taskId, files: report.conflicts };
+        state.uiBannerInfo = null;
+        state.uiBannerError = null;
+        renderApp();
+        return;
+      }
+      state.undoConflicts = null;
+      // Undo changes the final content and archives the saved copies.
+      state.diffChanges = {};
+      state.diffBefore = {};
+      const parts = [`${report.restored.length} file(s) restored`];
+      if (report.removed.length) parts.push(`${report.removed.length} file(s) removed`);
+      if (report.overwritten.length)
+        parts.push(`${report.overwritten.length} newer file(s) overwritten`);
+      if (report.skipped.length) parts.push(`${report.skipped.length} file(s) skipped`);
+      state.uiBannerInfo = `Undo complete: ${parts.join(", ")}.`;
+      state.uiBannerError = null;
+      await refreshAllState();
+      const fresh = state.history.find((h) => h.task_id === taskId);
+      if (fresh) state.currentTask = fresh;
+      renderApp();
+    } catch (err) {
+      state.uiBannerError = `Undo failed: ${String(err)}`;
+      renderApp();
+    }
+  };
+
+  // Revert one file. The other files from the task keep their content.
+  const runUndoFile = async (taskId: string, targetPath: string, force: boolean) => {
+    try {
+      const report = await invoke<UndoReport>("undo_file", { taskId, targetPath, force });
+      if (report.conflicts.length > 0 && !force) {
+        state.undoConflicts = { taskId, files: report.conflicts, targetPath };
+        state.uiBannerInfo = null;
+        state.uiBannerError = null;
+        renderApp();
+        return;
+      }
+      state.undoConflicts = null;
+      state.diffChanges = {};
+      state.diffBefore = {};
+      const parts = [`Reverted ${targetPath}`];
+      if (report.removed.length) parts.push("the created file was removed");
+      if (report.overwritten.length) parts.push("newer content was overwritten");
+      const message = `${parts.join(", ")}. The other files from this task did not change.`;
+      state.uiBannerInfo = message;
+      state.uiBannerError = null;
+      state.taskActionNote = { taskId, text: message, tone: "info" };
+      await refreshAllState();
+      const fresh = state.history.find((h) => h.task_id === taskId);
+      if (fresh) state.currentTask = fresh;
+      renderApp();
+    } catch (err) {
+      const message = `Revert failed: ${String(err)}`;
+      state.uiBannerError = message;
+      state.taskActionNote = { taskId, text: message, tone: "error" };
+      renderApp();
+    }
+  };
+
+  document.querySelectorAll<HTMLElement>(".revert-file-btn").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const taskId = btn.getAttribute("data-task-id");
+      const targetPath = btn.getAttribute("data-file-path");
+      if (!taskId || !targetPath) return;
+      const confirmed = window.confirm(
+        `Revert only ${targetPath}? Kodiak puts back the saved copy of this file. The other files from this task stay as they are. Commands that ran are not undone.`
+      );
+      if (!confirmed) return;
+      await runUndoFile(taskId, targetPath, false);
+    });
+  });
+
+  document.querySelectorAll<HTMLElement>(".undo-task-btn").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const taskId = btn.getAttribute("data-task-id");
+      if (!taskId) return;
+      const confirmed = window.confirm(
+        "Undo every file change from this task? Kodiak puts back the saved copies and removes files the task created. Commands that ran are not undone."
+      );
+      if (!confirmed) return;
+      await runUndo(taskId, false);
+    });
+  });
+
+  document.querySelectorAll<HTMLElement>(".undo-anyway-btn").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const taskId = btn.getAttribute("data-task-id");
+      if (!taskId) return;
+      const targetPath = btn.getAttribute("data-file-path");
+      if (targetPath) {
+        await runUndoFile(taskId, targetPath, true);
+      } else {
+        await runUndo(taskId, true);
+      }
+    });
+  });
+
+  document.getElementById("undo-cancel-btn")?.addEventListener("click", () => {
+    state.undoConflicts = null;
+    renderApp();
   });
 
   // Reject card / Decline request
@@ -9543,16 +12417,7 @@ function bindEvents(): void {
   });
 
   // Diagnostic Run Log viewer handlers
-  const handleOpenRunLog = async (taskId: string) => {
-    try {
-      const res = await invoke<TaskRunLogResponse>("get_task_run_log", { taskId });
-      state.activeRunLog = res;
-      renderApp();
-    } catch (err) {
-      state.uiBannerError = `Failed to load run log: ${err}`;
-      renderApp();
-    }
-  };
+  const handleOpenRunLog = openRunLogForTask;
 
   document.querySelectorAll<HTMLElement>(".btn-view-run-log").forEach((btn) => {
     btn.addEventListener("click", async (e) => {
@@ -9909,6 +12774,10 @@ function bindEvents(): void {
     state.queueDrawerTab = "inbox";
     renderApp();
   });
+  document.getElementById("open-project-approvals-from-inbox")?.addEventListener("click", () => {
+    state.queueDrawerOpen = false;
+    void openProjectApprovals();
+  });
 
   document.getElementById("refresh-inbox-btn")?.addEventListener("click", async () => {
     try {
@@ -10024,6 +12893,7 @@ function bindEvents(): void {
     });
 
     state.batchApproving = true;
+    state.inboxRejectOpen = false;
     renderApp();
 
     try {
@@ -10032,7 +12902,9 @@ function bindEvents(): void {
         reason: cleanReason,
       });
       state.selectedInboxCardIds = [];
-      state.uiBannerInfo = `Batch rejected ${rejectedCount} card(s).`;
+      state.uiBannerInfo = cleanReason
+        ? `Batch rejected ${rejectedCount} card(s). Reason: ${cleanReason}.`
+        : `Batch rejected ${rejectedCount} card(s). No reason given.`;
       await refreshAllState();
     } catch (err) {
       state.uiBannerError = `Batch rejection error: ${err}`;
@@ -10130,161 +13002,6 @@ function bindEvents(): void {
     });
   });
 
-  // Project-wide approval panel
-  document.querySelectorAll<HTMLElement>("[data-catch-up-task]").forEach((el) => {
-    el.addEventListener("click", () => {
-      void startCatchUp(el.getAttribute("data-catch-up-task"));
-    });
-  });
-  document.getElementById("catch-up-session-btn")?.addEventListener("click", () => {
-    void startCatchUp(null);
-  });
-  document.getElementById("catch-up-close-btn")?.addEventListener("click", () => {
-    state.catchUp = null;
-    renderApp();
-  });
-
-  document.getElementById("project-approvals-btn")?.addEventListener("click", () => {
-    void openProjectApprovals();
-  });
-  document.getElementById("project-approvals-close-btn")?.addEventListener("click", () => {
-    state.projectApprovalsOpen = false;
-    renderApp();
-  });
-  document.getElementById("project-approvals-refresh-btn")?.addEventListener("click", () => {
-    state.projectApprovalsBusy = true;
-    renderApp();
-    void refreshProjectApprovals();
-  });
-  document.getElementById("project-approvals-backdrop")?.addEventListener("click", (e) => {
-    if (e.target === e.currentTarget) {
-      state.projectApprovalsOpen = false;
-      renderApp();
-    }
-  });
-  document.getElementById("project-approvals-approve-all-btn")?.addEventListener("click", async () => {
-    if (state.projectApprovalsBusy) return;
-    state.projectApprovalsBusy = true;
-    renderApp();
-    try {
-      const res = await invoke<TaskApprovalResult>("approve_project_safe_cards", {
-        projectDir: state.config?.active_project ?? "",
-      });
-      const parts = [`${res.approved_count} safe change(s) approved across the project`];
-      if (res.skipped_count > 0) parts.push(`${res.skipped_count} left for review`);
-      if (res.failed_count > 0) parts.push(`${res.failed_count} failed`);
-      state.projectApprovalsNote = { text: `${parts.join(", ")}.`, tone: "info" };
-      await refreshAllState();
-      await refreshProjectApprovals();
-    } catch (err) {
-      state.projectApprovalsBusy = false;
-      state.projectApprovalsNote = { text: `Approve failed: ${String(err)}`, tone: "error" };
-      renderApp();
-    }
-  });
-  document.querySelectorAll<HTMLElement>(".pa-approve-file-btn").forEach((btn) => {
-    btn.addEventListener("click", async () => {
-      const taskId = btn.getAttribute("data-task-id");
-      const targetPath = btn.getAttribute("data-file-path");
-      if (!taskId || !targetPath || state.projectApprovalsBusy) return;
-      state.projectApprovalsBusy = true;
-      renderApp();
-      try {
-        const res = await invoke<FileApprovalResult>("approve_file_cards", { taskId, targetPath });
-        const parts = [`${res.approved_count} safe change(s) approved in ${targetPath}`];
-        if (res.skipped_count > 0) parts.push(`${res.skipped_count} left for review`);
-        if (res.failed_count > 0) parts.push(`${res.failed_count} failed`);
-        state.projectApprovalsNote = { text: `${parts.join(", ")}.`, tone: "info" };
-        await refreshAllState();
-        await refreshProjectApprovals();
-      } catch (err) {
-        state.projectApprovalsBusy = false;
-        state.projectApprovalsNote = { text: `Approve failed: ${String(err)}`, tone: "error" };
-        renderApp();
-      }
-    });
-  });
-  const rejectCard = async (btn: HTMLElement) => {
-    const taskId = btn.getAttribute("data-task-id");
-    const cardId = btn.getAttribute("data-card-id");
-    if (!taskId || !cardId || state.projectApprovalsBusy) return;
-    const input = btn.parentElement?.querySelector<HTMLInputElement>(".pa-reject-input");
-    const reason = (input?.value ?? "").trim().slice(0, 160);
-    state.projectApprovalsBusy = true;
-    state.projectApprovalsReject = null;
-    renderApp();
-    try {
-      const rejected = await invoke<number>("batch_reject_cards", {
-        targets: [{ task_id: taskId, card_id: cardId }],
-        reason,
-      });
-      state.projectApprovalsNote = {
-        text:
-          rejected > 0
-            ? `Rejected 1 card. ${reason ? `Reason: ${reason}.` : "No reason given."}`
-            : "The card was not rejected.",
-        tone: "info",
-      };
-      await refreshAllState();
-      await refreshProjectApprovals();
-    } catch (err) {
-      state.projectApprovalsBusy = false;
-      state.projectApprovalsNote = { text: `Reject failed: ${String(err)}`, tone: "error" };
-      renderApp();
-    }
-  };
-
-  document.querySelectorAll<HTMLElement>(".pa-reject-btn").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const taskId = btn.getAttribute("data-task-id");
-      const cardId = btn.getAttribute("data-card-id");
-      if (!taskId || !cardId) return;
-      state.projectApprovalsReject = {
-        cardKey: `${taskId}::${cardId}`,
-        taskId,
-        cardId,
-      };
-      renderApp();
-      requestAnimationFrame(() => {
-        document
-          .querySelector<HTMLInputElement>("#project-approvals-backdrop .pa-reject-input")
-          ?.focus();
-      });
-    });
-  });
-  document.querySelectorAll<HTMLElement>(".pa-reject-confirm-btn").forEach((btn) => {
-    btn.addEventListener("click", () => void rejectCard(btn));
-  });
-  document.querySelectorAll<HTMLElement>(".pa-reject-cancel-btn").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      state.projectApprovalsReject = null;
-      renderApp();
-    });
-  });
-  // The same presets as the Queue form. A click fills the field, and the user
-  // still confirms the reject.
-  document.querySelectorAll<HTMLElement>(".pa-reject-preset").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const input = document.querySelector<HTMLInputElement>(".pa-reject-input");
-      if (!input) return;
-      input.value = btn.getAttribute("data-reason") ?? "";
-      input.focus();
-    });
-  });
-  document.querySelectorAll<HTMLInputElement>(".pa-reject-input").forEach((input) => {
-    input.addEventListener("keydown", (e) => {
-      if (e.key === "Enter") {
-        e.preventDefault();
-        const confirmBtn = input.parentElement?.querySelector<HTMLElement>(".pa-reject-confirm-btn");
-        if (confirmBtn) void rejectCard(confirmBtn);
-      } else if (e.key === "Escape") {
-        e.preventDefault();
-        e.stopPropagation();
-        state.projectApprovalsReject = null;
-        renderApp();
-      }
-    });
-  });
 }
 
 async function checkCloudStatusToast(force = false): Promise<void> {
@@ -10342,6 +13059,8 @@ window.addEventListener("contextmenu", (e) => {
   e.preventDefault();
 });
 
+document.addEventListener("keydown", handleGlobalKeydown);
+
 window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
   if (getThemePreference() === "system") {
     renderApp();
@@ -10353,14 +13072,6 @@ window.addEventListener("storage", (e) => {
     applyThemePreference(getThemePreference());
     renderApp();
   }
-});
-
-// Escape closes the project approvals panel, like the other dialogs.
-document.addEventListener("keydown", (e) => {
-  if (e.key !== "Escape" || !state.projectApprovalsOpen) return;
-  e.preventDefault();
-  state.projectApprovalsOpen = false;
-  renderApp();
 });
 
 refreshAllState();

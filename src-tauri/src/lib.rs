@@ -639,6 +639,11 @@ async fn execute_verify_with_cascade(
                 "completed",
                 Some(ver.verdict.clone()),
             );
+            append_journal_note(
+                &record.task_id,
+                "verification_result",
+                &format!("verdict={}, rationale={}", ver.verdict, ver.rationale),
+            );
             record.verification = Some(ver.clone());
             record.failed_stage = None;
             record.stage_error = None;
@@ -2580,6 +2585,274 @@ fn get_journal_entries(limit: usize) -> Result<Vec<JournalEntry>, String> {
     Ok(entries)
 }
 
+/// Cards from the current round and every archived round, once each. A card
+/// can be saved in a round snapshot and stay on the record, so the card id
+/// keeps the list free of doubles.
+fn report_cards(record: &TaskRecord) -> Vec<&history::ActionCard> {
+    let mut seen = std::collections::HashSet::new();
+    let mut cards = Vec::new();
+    let archived = record
+        .rounds
+        .iter()
+        .flat_map(|round| round.action_cards.iter());
+    for card in archived.chain(record.action_cards.iter()) {
+        if seen.insert(card.card_id.clone()) {
+            cards.push(card);
+        }
+    }
+    cards
+}
+
+/// One plain-language Markdown report for a task: what was asked, the plan,
+/// the files and commands, the check, and the result. No model is used, so the
+/// report repeats facts from the task record only. Every round is read, so a
+/// long task lists all of its files and commands.
+pub fn build_task_report_markdown(record: &TaskRecord) -> String {
+    let title = [
+        record.title.trim(),
+        record
+            .plan
+            .as_ref()
+            .map(|plan| plan.goal.trim())
+            .unwrap_or(""),
+        record.prompt.trim(),
+    ]
+    .into_iter()
+    .find(|text| !text.is_empty())
+    .unwrap_or("Kodiak task");
+
+    let mut out = format!("# {title}\n\n");
+    out.push_str(&format!("- Project: `{}`\n", record.project_dir));
+    out.push_str(&format!("- Task: `{}`\n", record.task_id));
+    if !record.timestamp.is_empty() {
+        out.push_str(&format!("- Time: {}\n", record.timestamp));
+    }
+    out.push_str(&format!("- Rounds: {}\n\n", record.current_round.max(1)));
+    if !record.prompt.trim().is_empty() {
+        out.push_str(&format!("## Request\n\n{}\n\n", record.prompt.trim()));
+    }
+
+    out.push_str("## Plan\n\n");
+    match &record.plan {
+        Some(plan) => {
+            out.push_str(&format!("Goal: {}\n\n", plan.goal));
+            out.push_str(&format!("Risk: {}\n\n", plan.estimated_risk));
+            if plan.steps.is_empty() {
+                out.push_str("The plan has no steps.\n\n");
+            } else {
+                for (index, step) in plan.steps.iter().enumerate() {
+                    out.push_str(&format!("{}. {}\n", index + 1, step.title));
+                }
+                out.push('\n');
+            }
+        }
+        None => out.push_str("The task has no plan.\n\n"),
+    }
+
+    let cards = report_cards(record);
+
+    out.push_str("## Files changed\n\n");
+    let mut wrote_any = false;
+    for card in cards.iter().copied() {
+        if !matches!(
+            card.action_class,
+            ActionClass::Create | ActionClass::Overwrite | ActionClass::Mkdir
+        ) {
+            continue;
+        }
+        wrote_any = true;
+        out.push_str(&format!(
+            "- `{}`: {} ({})\n",
+            card.target_path, card.action_class, card.status
+        ));
+    }
+    if !wrote_any {
+        out.push_str("No files changed.\n");
+    }
+    out.push('\n');
+
+    out.push_str("## Commands\n\n");
+    let mut ran_any = false;
+    for card in cards.iter().copied() {
+        if card.action_class != ActionClass::Execute {
+            continue;
+        }
+        ran_any = true;
+        let command = card
+            .shell_command
+            .as_deref()
+            .unwrap_or(&card.diff_or_command)
+            .lines()
+            .next()
+            .unwrap_or("")
+            .trim();
+        out.push_str(&format!("- `{command}` ({})\n", card.status));
+    }
+    if !ran_any {
+        out.push_str("No commands ran.\n");
+    }
+    out.push('\n');
+
+    out.push_str("## Check\n\n");
+    match &record.verification {
+        Some(check) => {
+            out.push_str(&format!("Verdict: {}\n\n", check.verdict));
+            if !check.rationale.trim().is_empty() {
+                out.push_str(&format!("{}\n\n", check.rationale.trim()));
+            }
+            if let Some(response) = check.response.as_deref().filter(|r| !r.trim().is_empty()) {
+                out.push_str(&format!("## Result\n\n{}\n\n", response.trim()));
+            }
+        }
+        None => out.push_str("This task has no check yet.\n\n"),
+    }
+
+    if let Some(stage) = record.failed_stage.as_deref() {
+        out.push_str(&format!("## Problems\n\nFailed stage: {stage}\n\n"));
+        if let Some(err) = record.stage_error.as_deref().filter(|e| !e.trim().is_empty()) {
+            out.push_str(&format!("{}\n\n", err.trim()));
+        }
+    }
+    if !record.followup_notes.is_empty() {
+        out.push_str("## Follow-ups\n\n");
+        for note in &record.followup_notes {
+            out.push_str(&format!("- {note}\n"));
+        }
+    }
+    out
+}
+
+fn open_with_default_program(path: &Path) -> Result<(), String> {
+    #[cfg(target_os = "windows")]
+    let program = "explorer";
+    #[cfg(target_os = "macos")]
+    let program = "open";
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let program = "xdg-open";
+
+    std::process::Command::new(program)
+        .arg(path)
+        .spawn()
+        .map_err(|e| format!("Failed to open the report: {e}"))?;
+    Ok(())
+}
+
+/// Save one task as a Markdown report and open it in the default program.
+/// The report goes to the Kodiak data folder, so the project stays unchanged.
+#[tauri::command]
+fn export_task_report(app: AppHandle, task_id: String) -> Result<String, String> {
+    let record = load_history()?
+        .into_iter()
+        .find(|r| r.task_id == task_id)
+        .ok_or_else(|| format!("Task {task_id} not found"))?;
+    let markdown = build_task_report_markdown(&record);
+
+    let dir = config::reports_dir_path()?;
+    let safe_id: String = record
+        .task_id
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '-' })
+        .collect();
+    let path = dir.join(format!("kodiak-report-{safe_id}.md"));
+    fs::write(&path, markdown)
+        .map_err(|e| format!("Failed to save the report '{}': {e}", path.display()))?;
+
+    append_journal_note(&task_id, "report_exported", &path.display().to_string());
+    emit_ticker_log(
+        Some(&app),
+        &task_id,
+        "execute",
+        "info",
+        format!("Report saved: {}", path.display()),
+    );
+    open_with_default_program(&path)?;
+    Ok(path.to_string_lossy().to_string())
+}
+
+/// Journal entries for one file, newest first. The journal is the only
+/// source, so this needs no extra store. Notes without a path, and entries
+/// from another project, are left out.
+pub fn file_history_from_entries(
+    entries: Vec<JournalEntry>,
+    project_dir: &Path,
+    target_path: &str,
+    limit: usize,
+) -> Vec<JournalEntry> {
+    let canonical_project =
+        fs::canonicalize(project_dir).unwrap_or_else(|_| project_dir.to_path_buf());
+    let candidate = if Path::new(target_path).is_absolute() {
+        PathBuf::from(target_path)
+    } else {
+        canonical_project.join(target_path)
+    };
+    let wanted = fs::canonicalize(&candidate).unwrap_or(candidate);
+
+    let mut hits: Vec<JournalEntry> = entries
+        .into_iter()
+        .filter(|entry| {
+            if entry.target_path.trim().is_empty() {
+                return false;
+            }
+            let entry_dir = fs::canonicalize(&entry.directory)
+                .unwrap_or_else(|_| PathBuf::from(&entry.directory));
+            if entry_dir != canonical_project {
+                return false;
+            }
+            let full = if Path::new(&entry.target_path).is_absolute() {
+                PathBuf::from(&entry.target_path)
+            } else {
+                entry_dir.join(&entry.target_path)
+            };
+            fs::canonicalize(&full).unwrap_or(full) == wanted
+        })
+        .collect();
+    // The journal is written oldest first.
+    hits.reverse();
+    hits.truncate(limit.max(1));
+    hits
+}
+
+/// Recent journal entries for one file: which task changed it, when, and what
+/// Kodiak decided.
+#[tauri::command]
+fn file_change_history(
+    project_dir: String,
+    target_path: String,
+    limit: Option<usize>,
+) -> Result<Vec<JournalEntry>, String> {
+    let project = fs::canonicalize(&project_dir)
+        .map_err(|e| format!("Project folder not found: {e}"))?;
+    let candidate = if Path::new(&target_path).is_absolute() {
+        PathBuf::from(&target_path)
+    } else {
+        project.join(&target_path)
+    };
+    let inside = fs::canonicalize(&candidate)
+        .map(|path| path.starts_with(&project))
+        .unwrap_or_else(|_| candidate.starts_with(&project));
+    if !inside {
+        return Err("That file is outside the project.".to_string());
+    }
+
+    let path = journal_file_path()?;
+    if !path.exists() {
+        return Ok(Vec::new());
+    }
+    let raw = fs::read_to_string(&path)
+        .map_err(|e| format!("Failed to read {}: {e}", path.display()))?;
+    let entries: Vec<JournalEntry> = raw
+        .lines()
+        .filter(|line| !line.trim().is_empty())
+        .filter_map(|line| serde_json::from_str::<JournalEntry>(line).ok())
+        .collect();
+    Ok(file_history_from_entries(
+        entries,
+        &project,
+        &target_path,
+        limit.unwrap_or(10),
+    ))
+}
+
 pub fn append_journal_note(task_id: &str, decision: &str, reason: &str) {
     let entry = JournalEntry {
         timestamp: Utc::now().to_rfc3339(),
@@ -2812,6 +3085,11 @@ pub async fn execute_choice_local(
             Ok(ver) => {
                 emit_stage_changed(app, &record.task_id, "verify", "completed", Some(ver.verdict.clone()));
                 emit_stage_changed(app, &record.task_id, "done", "completed", Some(ver.verdict.clone()));
+                append_journal_note(
+                    &record.task_id,
+                    "verification_result",
+                    &format!("verdict={}, rationale={}", ver.verdict, ver.rationale),
+                );
                 record.verification = Some(ver);
                 record.failed_stage = None;
                 record.stage_error = None;
@@ -3493,11 +3771,6 @@ async fn plan_next_mission_step(app: AppHandle, mission_id: String) {
     }
 }
 
-/// Starts a mission: plans the first step from the prompt and the project's own
-/// planning documents, then queues it. Each later step is planned after the
-/// earlier one finishes, so the mission follows the list as it changes and stops
-/// when the list is empty. Every step runs through the normal pipeline with the
-/// normal approval rules.
 /// The five-line session recap, in the shape BenchBear reads.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct SharedRecap {
@@ -3590,6 +3863,11 @@ fn suggest_next_step(project_root: String) -> Option<mission::NextStepSuggestion
     mission::suggest_next_step(Path::new(&project_root))
 }
 
+/// Starts a mission: plans the first step from the prompt and the project's own
+/// planning documents, then queues it. Each later step is planned after the
+/// earlier one finishes, so the mission follows the list as it changes and stops
+/// when the list is empty. Every step runs through the normal pipeline with the
+/// normal approval rules.
 #[tauri::command]
 async fn start_mission(
     app: AppHandle,
@@ -4731,6 +5009,8 @@ pub fn run() {
             delete_memory,
             mark_file_user_authored,
             get_journal_entries,
+            file_change_history,
+            export_task_report,
             defer_task,
             resolve_choice_local,
             resolve_choice_alt_provider,
@@ -4795,6 +5075,163 @@ mod acceptance_tests {
     use crate::history::{ActionCard, PlanStep, StepExecutionLog, TaskPlan};
     use crate::pipeline::{make_unified_diff, run_execute_stage};
     use std::env;
+
+    #[test]
+    fn report_markdown_reads_every_round_without_doubles() {
+        let mut record = TaskRecord::default();
+        record.task_id = "task-rounds".to_string();
+        record.title = "Two rounds".to_string();
+        record.project_dir = "/tmp/report-rounds".to_string();
+        record.current_round = 2;
+
+        let mut first = ActionCard::default();
+        first.card_id = "c1".to_string();
+        first.action_class = ActionClass::Overwrite;
+        first.target_path = "src/one.rs".to_string();
+        first.status = "approved".to_string();
+
+        let mut command = ActionCard::default();
+        command.card_id = "c2".to_string();
+        command.action_class = ActionClass::Execute;
+        command.shell_command = Some("cargo check".to_string());
+        command.target_path = ".".to_string();
+        command.status = "approved".to_string();
+
+        let mut second = ActionCard::default();
+        second.card_id = "c3".to_string();
+        second.action_class = ActionClass::Create;
+        second.target_path = "src/two.rs".to_string();
+        second.status = "approved".to_string();
+
+        // Round 1 is archived, and its cards also stay on the record.
+        record.rounds.push(crate::history::TaskRoundSnapshot {
+            round_number: 1,
+            timestamp: "2026-12-13T11:00:00+00:00".to_string(),
+            trigger: "initial".to_string(),
+            user_note: None,
+            plan: None,
+            step_logs: Vec::new(),
+            action_cards: vec![first.clone(), command.clone()],
+            verification: None,
+            failed_stage: None,
+            stage_error: None,
+        });
+        record.action_cards = vec![first, second, command];
+
+        let markdown = build_task_report_markdown(&record);
+        assert_eq!(markdown.matches("`src/one.rs`").count(), 1);
+        assert_eq!(markdown.matches("`src/two.rs`").count(), 1);
+        assert_eq!(markdown.matches("`cargo check`").count(), 1);
+        assert!(markdown.contains("`src/two.rs`: create (approved)"));
+        assert!(markdown.contains("## Commands"));
+    }
+
+    #[test]
+    fn shared_recap_file_holds_five_lines() {
+        let dir = env::temp_dir().join(format!(
+            "kodiak-shared-recap-{}",
+            uuid::Uuid::new_v4()
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("session-recap.json");
+        let lines: Vec<String> = (1..=6).map(|index| format!("line {index}")).collect();
+
+        write_shared_recap(&path, "llama3.2:3b", &lines, "2026-12-13T12:00:00+00:00").unwrap();
+
+        let raw = fs::read_to_string(&path).unwrap();
+        let parsed: SharedRecap = serde_json::from_str(&raw).unwrap();
+        assert_eq!(parsed.model, "llama3.2:3b");
+        assert_eq!(parsed.updated_at, "2026-12-13T12:00:00+00:00");
+        assert_eq!(parsed.lines.len(), 5);
+        assert_eq!(parsed.lines[4], "line 5");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn report_markdown_lists_the_task_facts() {
+        let mut record = TaskRecord::default();
+        record.task_id = "task-report".to_string();
+        record.title = "Fix the parser".to_string();
+        record.prompt = "Fix the parser in src/app.rs".to_string();
+        record.project_dir = "/tmp/report-proj".to_string();
+        record.timestamp = "2026-12-13T12:00:00+00:00".to_string();
+        record.plan = Some(TaskPlan {
+            goal: "Repair parsing".to_string(),
+            estimated_risk: "low".to_string(),
+            files_involved: vec!["src/app.rs".to_string()],
+            steps: vec![PlanStep {
+                id: 1,
+                title: "Rewrite the parse function".to_string(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        });
+        let mut card = ActionCard::default();
+        card.action_class = ActionClass::Overwrite;
+        card.target_path = "src/app.rs".to_string();
+        card.status = "approved".to_string();
+        record.action_cards = vec![card];
+        record.verification = Some(crate::history::VerificationResult {
+            verdict: "pass".to_string(),
+            rationale: "The parser returns the right type.".to_string(),
+            response: Some("Parsing is fixed.".to_string()),
+        });
+
+        let markdown = build_task_report_markdown(&record);
+        assert!(markdown.starts_with("# Fix the parser"));
+        assert!(markdown.contains("## Request"));
+        assert!(markdown.contains("1. Rewrite the parse function"));
+        assert!(markdown.contains("- `src/app.rs`: overwrite (approved)"));
+        assert!(markdown.contains("Verdict: pass"));
+        assert!(markdown.contains("## Result"));
+    }
+
+    #[test]
+    fn file_history_keeps_only_the_given_file_newest_first() {
+        let project =
+            env::temp_dir().join(format!("kodiak-file-history-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(project.join("src")).unwrap();
+        fs::write(project.join("src/app.rs"), "fn main() {}\n").unwrap();
+        fs::write(project.join("src/other.rs"), "fn other() {}\n").unwrap();
+
+        let entry = |task: &str, path: &str, decision: &str| JournalEntry {
+            timestamp: "2026-12-13T12:00:00+00:00".to_string(),
+            task_id: task.to_string(),
+            step_id: 1,
+            action_class: ActionClass::Overwrite,
+            target_path: path.to_string(),
+            command_or_summary: String::new(),
+            directory: project.to_string_lossy().to_string(),
+            grant_level: "CREATE".to_string(),
+            cruise_control: false,
+            dry_run: false,
+            decision: decision.to_string(),
+            reason: String::new(),
+        };
+
+        let entries = vec![
+            entry("t1", "src/app.rs", "approved"),
+            entry("t2", "src/other.rs", "approved"),
+            entry("t3", "src/app.rs", "blocked"),
+            entry("t4", "", "undo_applied"),
+        ];
+        let hits = file_history_from_entries(entries, &project, "src/app.rs", 10);
+        assert_eq!(hits.len(), 2);
+        assert_eq!(hits[0].task_id, "t3");
+        assert_eq!(hits[1].task_id, "t1");
+
+        // Another project with the same relative path does not match.
+        let elsewhere = env::temp_dir().join(format!(
+            "kodiak-file-history-other-{}",
+            uuid::Uuid::new_v4()
+        ));
+        fs::create_dir_all(elsewhere.join("src")).unwrap();
+        fs::write(elsewhere.join("src/app.rs"), "x").unwrap();
+        let mut stray = entry("t5", "src/app.rs", "approved");
+        stray.directory = elsewhere.to_string_lossy().to_string();
+        assert!(file_history_from_entries(vec![stray], &project, "src/app.rs", 10).is_empty());
+        let _ = fs::remove_dir_all(&elsewhere);
+    }
 
     #[tokio::test]
     async fn test_criteria_3_4_5_6_7_approve_reject_dryrun_cruise_and_grants() {
@@ -6296,6 +6733,108 @@ cloud_model = "lumo"
         );
         assert_eq!(updated.step_logs[2].status, "approved");
         assert_eq!(updated.queued_count, 0);
+    }
+
+    /// A card id that is not in the task must build no entry at all.
+    #[test]
+    fn test_rejecting_an_unknown_card_is_refused() {
+        let err = build_card_rejection(false, rejectable_record(), "card-missing", "Not now")
+            .err()
+            .expect("unknown card must be refused");
+        assert_eq!(err, "Action card card-missing not found");
+    }
+
+    /// A second click on Reject must fail before an entry is built, so one
+    /// rejection leaves one journal line.
+    #[test]
+    fn test_rejecting_a_card_that_is_not_pending_is_refused() {
+        let mut record = rejectable_record();
+        record.action_cards[0].status = "rejected".to_string();
+        record.action_cards[0].decision_reason = "Needs a test first.".to_string();
+
+        let err = build_card_rejection(false, record, "card-1", "Second reason")
+            .err()
+            .expect("a card that is not pending must be refused");
+        assert_eq!(err, "Card is already in state 'rejected'");
+    }
+
+    /// Point data folder calls on this thread at a temp path, and clean up even
+    /// when an assertion fails. Other test threads keep the real data folder.
+    #[cfg(test)]
+    struct TempDataDir {
+        path: std::path::PathBuf,
+        _guard: crate::config::DataDirOverride,
+    }
+
+    #[cfg(test)]
+    impl TempDataDir {
+        fn new(name: &str) -> Self {
+            let path = std::env::temp_dir().join(format!("{name}_{}", std::process::id()));
+            let _ = fs::remove_dir_all(&path);
+            fs::create_dir_all(&path).expect("temp data folder must be created");
+            let guard = crate::config::override_data_dir(path.clone());
+            Self {
+                path,
+                _guard: guard,
+            }
+        }
+
+        fn journal_entries(&self) -> Vec<JournalEntry> {
+            fs::read_to_string(self.path.join("journal.jsonl"))
+                .unwrap_or_default()
+                .lines()
+                .filter(|line| !line.trim().is_empty())
+                .map(|line| serde_json::from_str::<JournalEntry>(line).expect("journal line"))
+                .collect()
+        }
+    }
+
+    #[cfg(test)]
+    impl Drop for TempDataDir {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.path);
+        }
+    }
+
+    /// The full reject path must append one journal line and save the record,
+    /// so a second click cannot add a second line. A temp data folder keeps the
+    /// real history and journal untouched.
+    #[test]
+    fn test_apply_card_rejection_appends_one_line_and_saves_the_record() {
+        let data = TempDataDir::new("kodiak_rejection_e2e");
+        let mut record = rejectable_record();
+        record.task_id = "task-rejection-e2e".to_string();
+
+        let updated = apply_card_rejection(false, record, "card-1", "Needs a test first.")
+            .expect("rejection must succeed");
+        assert_eq!(updated.action_cards[0].status, "rejected");
+        assert_eq!(updated.queued_count, 0);
+
+        let ours = |entries: Vec<JournalEntry>| -> Vec<JournalEntry> {
+            entries
+                .into_iter()
+                .filter(|e| e.task_id == "task-rejection-e2e")
+                .collect()
+        };
+        let entries = ours(data.journal_entries());
+        assert_eq!(entries.len(), 1, "one rejection must write one line");
+        assert_eq!(entries[0].decision, "rejected");
+        assert_eq!(entries[0].reason, "Needs a test first.");
+
+        let saved = crate::history::load_history_from_path(&data.path.join("history.json"))
+            .expect("saved history must load");
+        let stored = saved
+            .iter()
+            .find(|r| r.task_id == "task-rejection-e2e")
+            .expect("the record must be saved");
+        assert_eq!(stored.action_cards[0].status, "rejected");
+        assert_eq!(stored.action_cards[0].decision_reason, "Needs a test first.");
+        assert_eq!(stored.queued_count, 0);
+
+        // A second click must be refused before a second line is written.
+        let second = apply_card_rejection(false, stored.clone(), "card-1", "Second reason");
+        assert!(second.is_err(), "a second reject must fail");
+        assert_eq!(ours(data.journal_entries()).len(), 1);
     }
 
     #[tokio::test]

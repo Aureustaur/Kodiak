@@ -422,6 +422,92 @@ pub fn collect_docs(project_root: &Path, explicit: &[String]) -> Vec<MissionDoc>
     docs
 }
 
+/// One open checklist item found in a planning document.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct NextStepSuggestion {
+    /// Short plain label for the button.
+    pub title: String,
+    /// Full prompt that the button puts in the prompt box.
+    pub prompt: String,
+    /// Planning document that holds the item, relative to the project root.
+    pub source: String,
+    /// 1-based line number in that document.
+    pub line: usize,
+}
+
+/// Reads the planning documents of `project_root` and returns the first open item.
+///
+/// The scan is local and deterministic: no model runs, so an idle project shows a
+/// hint at once. A document with no unchecked item gives no hint.
+pub fn suggest_next_step(project_root: &Path) -> Option<NextStepSuggestion> {
+    first_open_item(&collect_docs(project_root, &[]))
+}
+
+/// Returns the first unchecked checklist item, in document order.
+pub fn first_open_item(docs: &[MissionDoc]) -> Option<NextStepSuggestion> {
+    for doc in docs {
+        for (index, line) in doc.content.lines().enumerate() {
+            let Some(text) = open_item_text(line) else {
+                continue;
+            };
+            let title = clean_item_title(&text);
+            if title.is_empty() {
+                continue;
+            }
+            let line_number = index + 1;
+            let prompt = format!(
+                "Work on this open item from {} (line {}):\n\n{}\n\nKeep the change small. Run the project checks when done.",
+                doc.path,
+                line_number,
+                text.trim()
+            );
+            return Some(NextStepSuggestion {
+                title,
+                prompt,
+                source: doc.path.clone(),
+                line: line_number,
+            });
+        }
+    }
+    None
+}
+
+/// Reads an unchecked Markdown checklist item: `- [ ]`, `* [ ]`, `+ [ ]`,
+/// or a numbered item such as `1. [ ]`. Checked items return `None`.
+fn open_item_text(line: &str) -> Option<String> {
+    let trimmed = line.trim_start();
+    let after_marker = if let Some(rest) = trimmed
+        .strip_prefix("- ")
+        .or_else(|| trimmed.strip_prefix("* "))
+        .or_else(|| trimmed.strip_prefix("+ "))
+    {
+        rest
+    } else {
+        let digits = trimmed.chars().take_while(|c| c.is_ascii_digit()).count();
+        if digits == 0 {
+            return None;
+        }
+        let rest = &trimmed[digits..];
+        rest.strip_prefix(". ").or_else(|| rest.strip_prefix(") "))?
+    };
+    let text = after_marker.strip_prefix("[ ]")?.trim();
+    if text.is_empty() {
+        return None;
+    }
+    Some(text.to_string())
+}
+
+/// Removes Markdown marks from an item and caps its length for a button label.
+fn clean_item_title(text: &str) -> String {
+    let plain = text.replace("**", "").replace('`', "");
+    let trimmed = plain.trim().trim_end_matches('.').trim();
+    if trimmed.chars().count() > 90 {
+        format!("{}...", trimmed.chars().take(87).collect::<String>())
+    } else {
+        trimmed.to_string()
+    }
+}
+
 fn safe_join(project_root: &Path, rel: &str) -> Option<PathBuf> {
     let trimmed = rel.trim();
     if trimmed.is_empty() {
@@ -880,6 +966,61 @@ mod tests {
             source: Some("roadmap.md".to_string()),
         };
         assert!(!is_repeat_step(&next, &done));
+    }
+
+    #[test]
+    fn suggests_the_first_open_item_in_document_order() {
+        let docs = vec![MissionDoc {
+            path: "roadmap.md".to_string(),
+            content: "# Roadmap\n\n- [x] Done item\n- [ ] **Add the undo button**\n- [ ] Later item\n"
+                .to_string(),
+            truncated: false,
+        }];
+        let suggestion = first_open_item(&docs).unwrap();
+        assert_eq!(suggestion.title, "Add the undo button");
+        assert_eq!(suggestion.source, "roadmap.md");
+        assert_eq!(suggestion.line, 4);
+        assert!(suggestion.prompt.contains("Work on this open item from roadmap.md"));
+    }
+
+    #[test]
+    fn ignores_checked_items_and_plain_bullets() {
+        let docs = vec![MissionDoc {
+            path: "todo.md".to_string(),
+            content: "- [x] Finished\n- Plain note\n1. [ ] Numbered open item\n".to_string(),
+            truncated: false,
+        }];
+        let suggestion = first_open_item(&docs).unwrap();
+        assert_eq!(suggestion.title, "Numbered open item");
+        assert_eq!(suggestion.line, 3);
+    }
+
+    #[test]
+    fn gives_no_suggestion_when_every_item_is_done() {
+        let docs = vec![MissionDoc {
+            path: "todo.md".to_string(),
+            content: "- [x] Finished\n- [x] Also finished\n".to_string(),
+            truncated: false,
+        }];
+        assert!(first_open_item(&docs).is_none());
+    }
+
+    #[test]
+    fn reads_open_items_from_a_real_project_file() {
+        let root = std::env::temp_dir().join("kodiak_mission_suggestion_test");
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        fs::write(
+            root.join("ROADMAP.md"),
+            "# Roadmap\n\n- [x] One\n- [ ] Two\n",
+        )
+        .unwrap();
+
+        let suggestion = suggest_next_step(&root).unwrap();
+        assert_eq!(suggestion.title, "Two");
+        assert_eq!(suggestion.source, "ROADMAP.md");
+
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]

@@ -3290,6 +3290,13 @@ async fn plan_next_mission_step(app: AppHandle, mission_id: String) {
 /// earlier one finishes, so the mission follows the list as it changes and stops
 /// when the list is empty. Every step runs through the normal pipeline with the
 /// normal approval rules.
+/// Offers one open item from the project planning documents as the next step.
+/// The scan is local and reads only files inside the project directory.
+#[tauri::command]
+fn suggest_next_step(project_root: String) -> Option<mission::NextStepSuggestion> {
+    mission::suggest_next_step(Path::new(&project_root))
+}
+
 #[tauri::command]
 async fn start_mission(
     app: AppHandle,
@@ -4438,6 +4445,7 @@ pub fn run() {
             enqueue_task,
             get_queue_items,
             start_mission,
+            suggest_next_step,
             cancel_mission,
             list_missions,
             cancel_queue_item,

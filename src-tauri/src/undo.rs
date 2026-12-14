@@ -351,6 +351,39 @@ fn empty_report() -> UndoReport {
     }
 }
 
+/// Build the manifest folder for a task and reject an id that could leave it.
+fn undo_dir_for(base: &Path, task_id: &str) -> Result<PathBuf, String> {
+    if task_id.is_empty()
+        || task_id.contains('/')
+        || task_id.contains('\\')
+        || task_id.contains("..")
+    {
+        return Err("Invalid task id.".to_string());
+    }
+    Ok(undo_dir(base, task_id))
+}
+
+/// Plan every entry, newest first. A target outside the project is skipped.
+fn plan_entries(entries: &[BackupEntry], project_dir: &Path) -> (UndoReport, Vec<PlannedRestore>) {
+    let canonical_project =
+        fs::canonicalize(project_dir).unwrap_or_else(|_| project_dir.to_path_buf());
+    let mut report = empty_report();
+    let mut planned = Vec::new();
+    for entry in entries.iter().rev() {
+        if let Some(item) = plan_entry(entry, project_dir, &canonical_project, &mut report) {
+            planned.push(item);
+        }
+    }
+    (report, planned)
+}
+
+fn apply_planned(planned: &[PlannedRestore], report: &mut UndoReport) -> Result<(), String> {
+    for item in planned {
+        apply_entry(item, report)?;
+    }
+    Ok(())
+}
+
 /// Put every saved copy back and remove files the task created.
 ///
 /// Only paths inside `project_dir` are touched. A file that no longer matches
@@ -371,31 +404,17 @@ pub fn undo_task_in(
     project_dir: &Path,
     force: bool,
 ) -> Result<UndoReport, String> {
-    let dir = undo_dir(base, task_id);
+    let dir = undo_dir_for(base, task_id)?;
     let entries = read_manifest(&dir);
     if entries.is_empty() {
         return Err("Nothing to undo. This task has no saved file copies.".to_string());
     }
 
-    let canonical_project =
-        fs::canonicalize(project_dir).unwrap_or_else(|_| project_dir.to_path_buf());
-
-    let mut report = empty_report();
-    let mut planned: Vec<PlannedRestore> = Vec::new();
-
-    for entry in entries.iter().rev() {
-        if let Some(item) = plan_entry(entry, project_dir, &canonical_project, &mut report) {
-            planned.push(item);
-        }
-    }
-
+    let (mut report, planned) = plan_entries(&entries, project_dir);
     if !report.conflicts.is_empty() && !force {
         return Ok(report);
     }
-
-    for item in &planned {
-        apply_entry(item, &mut report)?;
-    }
+    apply_planned(&planned, &mut report)?;
 
     if report.restored.is_empty() && report.removed.is_empty() {
         return Err("Undo found no files to restore.".to_string());
@@ -431,14 +450,7 @@ pub fn undo_task_file_in(
     target_path: &str,
     force: bool,
 ) -> Result<UndoReport, String> {
-    if task_id.is_empty()
-        || task_id.contains('/')
-        || task_id.contains('\\')
-        || task_id.contains("..")
-    {
-        return Err("Invalid task id.".to_string());
-    }
-    let dir = undo_dir(base, task_id);
+    let dir = undo_dir_for(base, task_id)?;
     let entries = read_manifest(&dir);
     if entries.is_empty() {
         return Err("Nothing to undo. This task has no saved file copies.".to_string());
@@ -460,17 +472,14 @@ pub fn undo_task_file_in(
         .cloned()
         .ok_or_else(|| "Nothing to undo for this file.".to_string())?;
 
-    let canonical_project =
-        fs::canonicalize(project_dir).unwrap_or_else(|_| project_dir.to_path_buf());
-    let mut report = empty_report();
-    let Some(item) = plan_entry(&entry, project_dir, &canonical_project, &mut report) else {
+    let (mut report, planned) = plan_entries(std::slice::from_ref(&entry), project_dir);
+    if planned.is_empty() {
         return Err("That file is outside the project, so undo does not touch it.".to_string());
-    };
+    }
     if !report.conflicts.is_empty() && !force {
         return Ok(report);
     }
-
-    apply_entry(&item, &mut report)?;
+    apply_planned(&planned, &mut report)?;
     if report.restored.is_empty() && report.removed.is_empty() {
         return Err("The saved copy for that file is missing.".to_string());
     }

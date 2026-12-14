@@ -444,7 +444,7 @@ pub fn suggest_next_step(project_root: &Path) -> Option<NextStepSuggestion> {
 }
 
 /// Returns the first unchecked checklist item, in document order.
-pub fn first_open_item(docs: &[MissionDoc]) -> Option<NextStepSuggestion> {
+fn first_open_item(docs: &[MissionDoc]) -> Option<NextStepSuggestion> {
     for doc in docs {
         for (index, line) in doc.content.lines().enumerate() {
             let Some(text) = open_item_text(line) else {

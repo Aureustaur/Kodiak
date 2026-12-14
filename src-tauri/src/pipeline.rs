@@ -2440,13 +2440,18 @@ fn clip_text(text: &str, max: usize) -> String {
     format!("{}...", trimmed.chars().take(keep).collect::<String>())
 }
 
-/// One short fact sheet for a single task, used by the recap prompt.
-pub fn build_task_brief(record: &TaskRecord) -> String {
-    let goal_title = record.plan.as_ref().map(|p| p.goal.as_str()).unwrap_or("");
-    let title = [record.title.trim(), goal_title.trim(), record.prompt.trim()]
+/// The first useful name for a task: its title, its plan goal, or its prompt.
+fn task_title(record: &TaskRecord) -> &str {
+    let goal = record.plan.as_ref().map(|p| p.goal.as_str()).unwrap_or("");
+    [record.title.trim(), goal.trim(), record.prompt.trim()]
         .into_iter()
         .find(|t| !t.is_empty())
-        .unwrap_or("Untitled task");
+        .unwrap_or("Untitled task")
+}
+
+/// One short fact sheet for a single task, used by the recap prompt.
+pub fn build_task_brief(record: &TaskRecord) -> String {
+    let title = task_title(record);
 
     let mut out = format!(
         "Task: {}\nProject: {}\nRequest: {}\n",
@@ -2528,11 +2533,7 @@ pub fn build_session_brief(records: &[TaskRecord]) -> String {
     let shown = total.min(5);
     let mut out = format!("Tasks in history: {total}. Newest {shown}:\n");
     for record in sorted.into_iter().take(5) {
-        let goal_title = record.plan.as_ref().map(|p| p.goal.as_str()).unwrap_or("");
-        let title = [record.title.trim(), goal_title.trim(), record.prompt.trim()]
-            .into_iter()
-            .find(|t| !t.is_empty())
-            .unwrap_or("Untitled task");
+        let title = task_title(record);
         let project = Path::new(&record.project_dir)
             .file_name()
             .map(|n| n.to_string_lossy().to_string())

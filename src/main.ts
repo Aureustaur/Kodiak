@@ -761,6 +761,7 @@ interface AppState {
   inboxRunTestHook: boolean;
   lastBatchApprovalResult: BatchApprovalResult | null;
   batchApproving: boolean;
+  inboxRejectOpen: boolean;
   inboxFilter: "all" | "conflicts" | "safe";
   dashboardData: MultiProjectDashboardResponse | null;
   followupText: string;
@@ -837,6 +838,7 @@ const state: AppState = {
   inboxRunTestHook: true,
   lastBatchApprovalResult: null,
   batchApproving: false,
+  inboxRejectOpen: false,
   inboxFilter: "all",
   health: null,
   cruiseControl: false,
@@ -6336,7 +6338,13 @@ function renderQueueDrawer(): string {
             <span>Run local test hook (e.g. <code>cargo check</code>) after apply</span>
           </label>
           <div class="inbox-batch-actions">
-            <button type="button" id="inbox-batch-reject-btn" class="btn btn--sm" ${selectedCount === 0 || state.batchApproving ? 'disabled' : ''} title="Reject selected cards with a reason">Reject (${selectedCount})</button>
+            ${state.inboxRejectOpen
+              ? `<div class="inbox-reject-form">
+                  <input class="inbox-reject-input" type="text" maxlength="160" placeholder="Short reason (optional)" aria-label="Reason for rejecting the selected cards" />
+                  <button type="button" id="inbox-batch-reject-confirm-btn" class="btn btn--sm btn--bad" ${state.batchApproving ? 'disabled' : ''}>Reject with reason</button>
+                  <button type="button" id="inbox-batch-reject-cancel-btn" class="btn btn--sm">Cancel</button>
+                </div>`
+              : `<button type="button" id="inbox-batch-reject-btn" class="btn btn--sm" ${selectedCount === 0 || state.batchApproving ? 'disabled' : ''} title="Reject selected cards with a reason">Reject (${selectedCount})</button>`}
             <button type="button" id="inbox-batch-approve-btn" class="btn btn--sm btn--primary" ${selectedCount === 0 || state.batchApproving ? 'disabled' : ''} title="Approve and execute selected cards sequentially">
               ${state.batchApproving ? "Applying..." : `Approve (${selectedCount})`}
             </button>
@@ -9650,12 +9658,12 @@ function bindEvents(): void {
     }
   });
 
-  document.getElementById("inbox-batch-reject-btn")?.addEventListener("click", async () => {
+  // Reject asks for a short reason in the drawer. The Tauri webview may not
+  // implement window.prompt, so an inline form is used instead.
+  const rejectSelectedInboxCards = async (): Promise<void> => {
     if (state.selectedInboxCardIds.length === 0 || state.batchApproving) return;
-    const reasonPrompt = window.prompt("Reason for rejecting selected card(s):", "Rejected in batch review");
-    if (reasonPrompt === null) return; // user cancelled prompt
-
-    const cleanReason = reasonPrompt.trim() || "Rejected by user in batch review";
+    const input = document.querySelector<HTMLInputElement>(".inbox-reject-input");
+    const cleanReason = (input?.value ?? "").trim().slice(0, 160);
     const targets: BatchCardTarget[] = state.selectedInboxCardIds.map((k) => {
       const idx = k.indexOf(":");
       return {
@@ -9680,6 +9688,33 @@ function bindEvents(): void {
       renderApp();
     } finally {
       state.batchApproving = false;
+      renderApp();
+    }
+  };
+
+  document.getElementById("inbox-batch-reject-btn")?.addEventListener("click", () => {
+    if (state.selectedInboxCardIds.length === 0 || state.batchApproving) return;
+    state.inboxRejectOpen = true;
+    renderApp();
+    requestAnimationFrame(() => {
+      document.querySelector<HTMLInputElement>(".inbox-reject-input")?.focus();
+    });
+  });
+  document.getElementById("inbox-batch-reject-confirm-btn")?.addEventListener("click", () => {
+    void rejectSelectedInboxCards();
+  });
+  document.getElementById("inbox-batch-reject-cancel-btn")?.addEventListener("click", () => {
+    state.inboxRejectOpen = false;
+    renderApp();
+  });
+  document.querySelector<HTMLInputElement>(".inbox-reject-input")?.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      void rejectSelectedInboxCards();
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      state.inboxRejectOpen = false;
       renderApp();
     }
   });

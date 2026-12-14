@@ -1598,6 +1598,20 @@ body {
   flex-wrap: wrap;
 }
 
+.inbox-reject-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.inbox-reject-input {
+  inline-size: 13rem;
+  max-inline-size: 55vw;
+  font-size: 0.8rem;
+  padding: 0.25rem 0.45rem;
+}
+
 .inbox-group {
   display: flex;
   flex-direction: column;

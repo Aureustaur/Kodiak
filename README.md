@@ -6,7 +6,7 @@
 
   **Autonomous Desktop Orchestrator & Local-First AI Development Partner for Linux & Windows**
 
-  [![Version: v1.3.9](https://img.shields.io/badge/Version-v1.3.9-success.svg)](https://github.com/Aureustaur/Kodiak/releases)
+  [![Version: v1.4.0](https://img.shields.io/badge/Version-v1.4.0-success.svg)](https://github.com/Aureustaur/Kodiak/releases)
   [![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
   [![Platform: Linux | Windows | Arch | Debian](https://img.shields.io/badge/Platform-Linux_%7C_Windows_%7C_Arch_%7C_Debian-orange.svg)](#prebuilt-packages)
   [![Tech: Rust | Tauri v2 | TypeScript](https://img.shields.io/badge/Stack-Rust_%7C_Tauri_v2_%7C_TypeScript-red.svg)](#system-architecture)
@@ -104,12 +104,34 @@ Permissions are configured per whitelisted directory and never escalate without 
 
 > **Safety Gate:** At any grant level, the **Destructive Diff Interceptor** flags any patch that modifies or deletes **≥ 40%** of an existing file for mandatory manual review.
 
+### Task Story, Undo, and Details
+
+* **Task story:** each task opens with four steps: Plan, Changes, Checks, and Result. Each step has one sentence and one status badge. The Changes step counts written files, added and removed lines, commands, and pending approvals. The Result step names the next action.
+* **Details:** all rounds, raw action cards, execution logs, the full file list, and the undo button sit under one **Details** panel. It opens by itself when the task waits for you, fails, or is still running.
+* **Plain block reasons:** when a change is blocked, the task card says which rule stopped it, such as **Blocked: ".env" is a protected dotfile. The protected-file rule always blocks dotfiles.** A large deletion shows **Needs review: this changes 62% of the file. The review limit is 40%.** The action card shows the same reason, and the raw enforcer text stays available.
+* **Plain audit trail:** the task **Details** panel and Settings show the journal as sentences, such as **14:02 You approved a change to `src/main.ts`.** and **14:03 Kodiak checked the result: pass.** Settings also keeps the raw `journal.jsonl` entries under **Raw journal.jsonl**. The journal stays the only source of truth.
+* **Diff viewer:** **Details** lists each changed file as its own collapsible block. Tabs switch between **Changes** (a line-numbered diff), **Before** (the saved copy from before the task), and **After** (the content the task wrote). Changed words are highlighted inside added and removed lines. **Open in editor** uses the system default editor. Tasks from before the undo feature have no saved **Before** copy.
+* **Undo this task:** Kodiak saves a copy of each target file before it writes. One click puts the copies back and removes files the task created. The button sits under **Details** and appears only when saved copies exist for that task.
+* **Undo storage:** saved copies live in `~/.local/share/kodiak/runs/<task-id>/undo/`. The folder holds `manifest.jsonl` (the path, saved copy, and written hash of each file) and `files/*.bak` (the copies). On Windows the base folder is `%LOCALAPPDATA%\kodiak\runs\<task-id>\undo\`.
+* **Undo limits:** the first copy of a file wins, so undo returns the whole task to its state before round one. Undo touches only paths inside the project directory. It does not undo commands that ran, and it removes files, not folders the task created. Each run can be undone once; a later round of the same task starts a new undo group.
+* **Later changes are safe:** undo compares each file with the content the task wrote. If a later task or a manual edit changed the file, undo stops, lists the files, and changes nothing until you choose **Undo anyway**. The journal records the undo and its result.
+* **Compare two attempts:** **Compare** in the task toolbar lists the other tasks in the same project. Pick one and Kodiak shows both side by side: the plan and its steps, the files each task changed, and each check result. The view uses the task history already on your machine, so no model runs.
+* **Shared session recap:** a session **Catch me up** also writes its five lines to `benchbear-data/session-recap.json` in the Kodiak data folder. BenchBear reads them at `GET /session-recap` and shows them in a small card above the tabs, with the model name and the update time. The card says when no recap exists yet. A recap of one task is not shared.
+* **Export report:** **Export report** in the task toolbar saves the task as a Markdown file and opens it. The file lists the request, the plan, the files changed, the commands, the check, the result, and any problems. Kodiak builds it from the task record, so no model runs. Reports go to the `reports` folder in the Kodiak data folder, and the project folder does not change.
+* **File history:** each file in **Files changed** has **History**. It lists the recent changes to that file from `journal.jsonl` as plain sentences, with the time, the task, and the decision. No second audit store is added.
+* **Revert one file:** each file in **What changed** has **Revert this file**. It puts back the saved copy of that file only. The other files from the task stay as they are, and a later **Undo this task** skips the reverted file. If the file changed after the task, the revert stops and asks before it overwrites newer work.
+* **What changed:** the full file list lists the files written, lines added and removed, commands that ran, and the verify verdict. Reverted files stay visible in the list. The list sits under **Details**.
+* **Project recipes:** the empty workbench shows saved prompts for the active project as small buttons above the prompt box. A click fills the box and does not send. **Edit recipes** opens a dialog to add, change, or remove them. Recipes are stored as memories with the `recipe` tag and the active project scope, so they stay local and persist. They are not sent to the model as task memory and do not show in the Memories sidebar, the `@` picker, or search. The recipe dialog is the only place to manage them. The command palette also opens the dialog with **Project recipes**.
+* **Catch me up:** a task toolbar button, and a button on the empty workbench, ask the local fast model for a five-line recap. The task button sums up that task. The empty-workbench button sums up the newest five tasks, so a returned session is quick to read. The card names the model and has a **Close** button. The fast model keeps the recap quick and does not hold the heavy model, so other local work can go on. The model reads task facts only, such as the request, plan steps, files, commands, and the check result. No file content leaves the machine. When the local model is busy with a task, a recap stops at once and asks you to try again after the task ends.
+* **Approve by file:** pending change cards now group by file. Each group shows the file path, the number of cards, and one **Approve all safe changes in this file** button. A safe change is a file write or folder create with no safety warning and no large deletion. Commands, requests for access or information, and changes marked for review keep their own **Approve & Execute** button. The backend owns the safe rule. It supplies the count on the button and applies the same list when it writes, so the two cannot differ. When more than one file waits, one **Approve all safe changes** button sits above the file groups and applies every safe card in the task with the same rule. **Approvals** in the top bar opens one panel for the whole project. It lists every pending card, grouped by task and then by file. Each file has the safe-file button, and each card has a **Reject** choice that asks for a short reason. The reason is written into the journal entry, so the audit trail says why the card was rejected. One button at the top approves every safe change in the project, and it shows the count before you click it. The per-task cards do not change. **Approvals** holds the only pending count in the top bar and is the place for safe bulk approval. The Queue drawer keeps a **Review cards** list for picking cards by hand and running the test hook, and a note in that list points to **Approvals**.
+* **Suggested next step:** when a project is idle, Kodiak reads its planning files, such as `ROADMAP.md` and `TODO.md`, and offers the first unchecked item in a strip above the prompt box. The strip names the source file. A click fills the prompt box and does not send. Kodiak reads the files again when a task finishes, so the strip does not offer work that the task just did. **Rescan** reads the files again at any time. The scan is local and uses no model. A project with no open checklist item shows no strip.
+
 ### Iterative Multi-Round & Conversational Orchestration (v1.2.0)
 
 * **Plan Approval Gate (`pause_after_plan`, enabled by default):** Pauses after Stage 1 so you can inspect the interpreted plan, toggle per-step execution checkboxes, click **Approve & Execute Plan**, submit guidance via **Revise Plan**, or **Discard Plan**.
 * **Unified Conversational Thread:** Displays chronological `You` -> `Kodiak` turns with a bottom follow-up composer (`Ctrl+Enter` to send), Stage 3 synthesized `Kodiak Response` blocks, and an explicit **Not yet written to disk** banner whenever write cards await **Approve & Execute**.
 * **Per-Stage & Per-Step Recovery:** Re-run from any boundary (**Re-plan**, **Re-execute**, **Re-verify**), retry or revise individual steps (**Retry Step** / **Revise with Feedback**), pause cleanly on **REQUEST** steps (**Provide & Resume** / **Grant & Resume**), use two-phase discovery (`discovery_pass_enabled`), or enable bounded **Auto-Repair** (`auto_repair_enabled`).
-* **Docked Workbench Controls & BFS File Discovery:** Pins the 4-segment stage progress bar flush below the Health Strip so it stays visible while scrolling, and scans projects breadth-first with per-subdirectory capping so large `docs/` trees never hide root entrypoints or sibling source folders from Stage 1 (all under Charter § 1 metadata-only isolation).
+* **One Status Line & Docked Workbench Controls:** Cloud, Local, and BenchBear state, the active project and grant, the open task, the approval mode, and a notice count sit in one row. **Details** opens the service, project, task, and notice cards, plus the bridge, health, and task buttons. The 4-segment stage progress bar stays pinned below the status line while you scroll. File discovery scans projects breadth-first with per-subdirectory capping so large `docs/` trees never hide root entrypoints or sibling source folders from Stage 1 (all under Charter § 1 metadata-only isolation).
 * **Optional GitHub Releases Update Checker & SHA-256 Verified Downloader:** Disabled by default (`check_for_updates = false`), with opt-in startup checks or manual **Check for Updates** in Settings and About. Verifies downloads from GitHub Releases via SHA-256 into `~/Downloads/kodiak-updates/v<ver>/` and provides copyable install commands (`sudo pacman -U ...` / `sudo dpkg -i ...`) or direct AppImage/Windows installer launching without ever invoking `sudo` or system package managers.
 
 ### BenchBear Inventory, Locations, Suppliers, Costs & Thermal Barcodes (v1.3.0)
@@ -163,10 +185,10 @@ Kodiak provides a split `PKGBUILD` producing the desktop orchestrator (`/usr/bin
 
 ```bash
 # Install both Core Orchestrator and BenchBear Inventory & Wiki Companion
-sudo pacman -U kodiak-1.3.9-1-x86_64.pkg.tar.zst kodiak-benchbear-1.3.9-1-x86_64.pkg.tar.zst
+sudo pacman -U kodiak-1.4.0-1-x86_64.pkg.tar.zst kodiak-benchbear-1.4.0-1-x86_64.pkg.tar.zst
 
 # Or install Core Orchestrator only
-sudo pacman -U kodiak-1.3.9-1-x86_64.pkg.tar.zst
+sudo pacman -U kodiak-1.4.0-1-x86_64.pkg.tar.zst
 ```
 
 To build and install directly from source via `makepkg` / `make`:
@@ -186,8 +208,8 @@ make install
 Single standalone binary with zero dependencies — works on all modern Linux distributions:
 
 ```bash
-chmod +x Kodiak_1.3.9_amd64.AppImage
-./Kodiak_1.3.9_amd64.AppImage
+chmod +x Kodiak_1.4.0_amd64.AppImage
+./Kodiak_1.4.0_amd64.AppImage
 ```
 
 </details>
@@ -197,7 +219,7 @@ chmod +x Kodiak_1.3.9_amd64.AppImage
 <br />
 
 ```bash
-sudo dpkg -i dist/deb/kodiak_1.3.9-1_amd64.deb dist/deb/kodiak-benchbear_1.3.9-1_amd64.deb
+sudo dpkg -i dist/deb/kodiak_1.4.0-1_amd64.deb dist/deb/kodiak-benchbear_1.4.0-1_amd64.deb
 sudo apt-get install -f
 ```
 
@@ -209,10 +231,10 @@ sudo apt-get install -f
 
 Two Windows NSIS installers are published on [GitHub Releases](https://github.com/Aureustaur/Kodiak/releases):
 
-* **Full Bundle (With BenchBear):** **`Kodiak_1.3.9_x64-with-benchbear-setup.exe`**
+* **Full Bundle (With BenchBear):** **`Kodiak_1.4.0_x64-with-benchbear-setup.exe`**
   * Packages the **Kodiak** desktop orchestrator, the BenchBear project wiki runner (`kodiak-benchbear.exe`), and the **[BenchBear](https://github.com/Aureustaur/BenchBear)** inventory & barcode binary (`benchbear.exe`).
   * Zero Python or pip setup required: includes an embedded MkDocs Material runtime, Sync API, SQLite inventory hub, and automated catalog generator.
-* **Core Orchestrator Only (Without BenchBear):** **`Kodiak_1.3.9_x64-without-benchbear-setup.exe`**
+* **Core Orchestrator Only (Without BenchBear):** **`Kodiak_1.4.0_x64-without-benchbear-setup.exe`**
   * Smaller installer containing only the **Kodiak** desktop orchestrator without bundled **BenchBear** resources.
 
 **Windows Prerequisites:**
@@ -361,11 +383,11 @@ For makers, embedded engineers, and polyglot developers, project catalogs fragme
 
 ## Workflow & Keyboard Shortcuts
 
-1. **Scope Workspace (`Ctrl + 1`):** Select a whitelisted project directory and verify its grant level (`READ`, `CREATE`, `BUILD`, `AUTONOMOUS`).
+1. **Scope Workspace (`Ctrl + K`):** Select a whitelisted project directory in the sidebar or the command palette, and verify its grant level (`READ`, `CREATE`, `BUILD`, `AUTONOMOUS`).
 2. **Submit Task (`Ctrl + Enter`):** Enter a plain-language prompt (use `@memory-tag` to inject pinouts or specs).
 3. **Local Inspection & Cloud Plan:** `llama3.2:3b` summarizes local files at zero token cost; sanitized metadata goes to Proton Lumo (or standby cascade) for planning.
 4. **Local Code Drafting:** Local `qwen2.5-coder:7b` / `14b` workers inspect source trees and draft unified diffs.
-5. **Audit & Apply (`Ctrl + Shift + A`):** Review diffs and any Destructive Diff warnings in the Action Audit Queue, then apply atomically.
+5. **Audit & Apply (`Ctrl + Shift + A`):** Review diffs and any Destructive Diff warnings in the open task, then approve the first pending change. `Ctrl + Shift + D` rejects it.
 
 <details>
 <summary><strong>Full Keyboard Shortcut Reference (Click to expand)</strong></summary>
@@ -373,17 +395,23 @@ For makers, embedded engineers, and polyglot developers, project catalogs fragme
 
 | Shortcut | Action |
 | :--- | :--- |
-| `Ctrl + Enter` | Submit current task prompt to the active planning pipeline |
-| `Ctrl + Shift + A` | Approve & grant the focused Action Card in the queue |
-| `Ctrl + Shift + D` | Decline & discard the focused Action Card diff |
-| `Ctrl + 1` | Toggle **Project Whitelists** panel |
-| `Ctrl + 2` | Toggle **Alternate Providers & Live Discovery** panel |
-| `Ctrl + 3` | Toggle **Memory Bank** panel |
-| `Ctrl + 4` | Toggle **Local Decision Journal** panel |
-| `Ctrl + L` | Open the **Per-Run Diagnostic Log** viewer (`run.log`) |
-| `Ctrl + ,` | Open Global Settings & Cascade Configuration modal |
-| `Ctrl + W` | Switch to **BenchBear** tab / launch `http://benchbear.localhost:8000` |
-| `Esc` | Dismiss active modal or abort an unapproved in-flight prompt |
+| `Ctrl + K` | Open or close the command palette |
+| `Ctrl + Enter` | Submit the current task prompt |
+| `Ctrl + Shift + A` | Approve the first pending change in the open task |
+| `Ctrl + Shift + D` | Reject the first pending change in the open task |
+| `Ctrl + 1` | Open the **Workbench** tab |
+| `Ctrl + 2` | Open the **Dashboard** tab |
+| `Ctrl + 3` | Open the **BenchBear** tab (when installed) |
+| `Ctrl + 4` | Open the **Settings** tab |
+| `Ctrl + 5` | Open the **About** tab |
+| `Ctrl + L` | Open the run log of the current task |
+| `Ctrl + W` | Open the **BenchBear** tab (when installed) |
+| `Ctrl + ,` | Open the **Settings** tab |
+| `Esc` | Close the command palette, the context menu, the open dialog, the recipe dialog, the Wiki setup wizard, or the queue drawer |
+
+Open this list inside the app: press `Ctrl + K` and choose **Keyboard shortcuts**.
+
+The command palette also searches task prompts, task titles, memories, and journal entries from one box. Journal results appear after two typed characters. Choose a journal result to open its task, or the Settings audit trail for system entries.
 
 </details>
 
@@ -398,7 +426,7 @@ Kodiak generates default configuration files on first launch. Expand the section
 <br />
 
 ```toml
-# Kodiak v1.3.9 Core Orchestrator Configuration
+# Kodiak v1.4.0 Core Orchestrator Configuration
 
 [general]
 theme = "kodiak-dark"
@@ -570,6 +598,14 @@ No. The hard deny-list is globally enforced — even in <code>AUTONOMOUS</code> 
 <summary><strong>Do I have to install the BenchBear companion?</strong></summary>
 <br />
 No. It is completely optional. Without it, Kodiak runs as a standalone coding orchestrator and automatically hides the Wiki tab.
+</details>
+
+<details>
+<summary><strong>Can I undo a task?</strong></summary>
+<br />
+Yes. Before Kodiak writes a file, it saves a copy. The **Undo this task** button under <strong>Details</strong> puts the copies back and removes files the task created. Saved copies live in <code>~/.local/share/kodiak/runs/&lt;task-id&gt;/undo/</code>, or <code>%LOCALAPPDATA%\kodiak\runs\&lt;task-id&gt;\undo\</code> on Windows.
+<br /><br />
+The limits: undo returns each file to its state before the whole task, because the first copy wins. It touches only paths inside the project directory. It does not undo commands that ran, and it removes files, not folders the task created. If a later task or a manual edit changed a file, undo stops and lists the files. Choose **Undo anyway** to overwrite them. Each run can be undone once, and the journal records the result.
 </details>
 
 <details>

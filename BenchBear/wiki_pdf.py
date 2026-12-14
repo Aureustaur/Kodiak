@@ -5,9 +5,11 @@ wiki_pdf.py - Zero-dependency pure-Python PDF 1.4 renderer for BenchBear Wiki ar
 Converts project Markdown summaries (headings, paragraphs, lists, fenced code blocks,
 tables, blockquotes, and rules) into clean, multi-page US Letter PDFs.
 """
+import os
 import re
+import struct
 import zlib
-from typing import List, Optional, Tuple
+from typing import Callable, Dict, List, Optional, Tuple
 
 PAGE_W = 612.0
 PAGE_H = 792.0
@@ -37,7 +39,10 @@ _CHAR_MAP = {
 
 _IMG_TAG_RE = re.compile(r"<img\b[^>]*>", re.IGNORECASE)
 _ALT_ATTR_RE = re.compile(r"""\balt\s*=\s*(?:"([^"]*)"|'([^']*)')""", re.IGNORECASE)
+_SRC_ATTR_RE = re.compile(r"""\bsrc\s*=\s*(?:"([^"]*)"|'([^']*)')""", re.IGNORECASE)
+_MD_IMG_RE = re.compile(r"!\[([^\]]*)\]\(([^)\s]+)(?:\s+[^)]*)?\)")
 _HTML_TAG_RE = re.compile(r"</?[a-zA-Z][^>]*>")
+_IMAGE_CAPTION_RE = re.compile(r"\.(?:png|jpe?g|gif|webp|svg)$", re.IGNORECASE)
 
 
 def _clean_pdf_text(s: str) -> str:
@@ -156,12 +161,283 @@ def _split_table_cells(line: str) -> List[str]:
     return [_strip_inline_md(c.strip()) for c in re.split(r"(?<!\\)\|", s)]
 
 
+def _extract_image_refs(line: str) -> Tuple[List[Tuple[str, str]], str]:
+    """Removes image tags from a line and returns [(src, alt), ...] plus the remaining text."""
+    refs: List[Tuple[str, str]] = []
+
+    def _html_repl(m: re.Match) -> str:
+        tag = m.group(0)
+        src_m = _SRC_ATTR_RE.search(tag)
+        alt_m = _ALT_ATTR_RE.search(tag)
+        src = (src_m.group(1) or src_m.group(2) or "").strip() if src_m else ""
+        alt = (alt_m.group(1) or alt_m.group(2) or "").strip() if alt_m else ""
+        if src:
+            refs.append((src, alt))
+        return " "
+
+    def _md_repl(m: re.Match) -> str:
+        src = (m.group(2) or "").strip()
+        alt = (m.group(1) or "").strip()
+        if src:
+            refs.append((src, alt))
+        return " "
+
+    text = _IMG_TAG_RE.sub(_html_repl, line)
+    text = _MD_IMG_RE.sub(_md_repl, text)
+    return refs, text
+
+
+def _is_image_caption(text: str, alts: List[str]) -> bool:
+    """True when leftover gallery text is just the image name or caption."""
+    clean = text.strip().lower()
+    if not clean:
+        return True
+    if clean in {a.strip().lower() for a in alts if a.strip()}:
+        return True
+    return bool(_IMAGE_CAPTION_RE.search(clean))
+
+
+class _PdfImage:
+    def __init__(
+        self,
+        width: int,
+        height: int,
+        data: bytes,
+        filter_name: str = "FlateDecode",
+        color_space: str = "DeviceRGB",
+        decode: Optional[str] = None,
+    ):
+        self.name = ""
+        self.width = int(width)
+        self.height = int(height)
+        self.data = data
+        self.filter_name = filter_name
+        self.color_space = color_space
+        self.decode = decode
+
+    def object_bytes(self, obj_num: int) -> bytes:
+        decode = f" /Decode [{self.decode}]" if self.decode else ""
+        head = (
+            f"{obj_num} 0 obj\n"
+            f"<< /Type /XObject /Subtype /Image /Width {self.width} /Height {self.height} "
+            f"/ColorSpace /{self.color_space} /BitsPerComponent 8 "
+            f"/Filter /{self.filter_name}{decode} /Length {len(self.data)} >>\nstream\n"
+        ).encode("ascii")
+        return head + self.data + b"\nendstream\nendobj\n"
+
+
+def _jpeg_image(data: bytes) -> Optional[_PdfImage]:
+    """Reads JPEG dimensions and embeds the original JPEG stream."""
+    try:
+        pos = 2
+        width = height = components = 0
+        while pos + 4 <= len(data):
+            if data[pos] != 0xFF:
+                pos += 1
+                continue
+            marker = data[pos + 1]
+            pos += 2
+            if marker in (0xD8, 0xD9) or 0xD0 <= marker <= 0xD7 or marker == 0x01:
+                continue
+            if pos + 2 > len(data):
+                break
+            seg_len = struct.unpack(">H", data[pos : pos + 2])[0]
+            if seg_len < 2 or pos + seg_len > len(data):
+                break
+            if 0xC0 <= marker <= 0xCF and marker not in (0xC4, 0xC8, 0xCC):
+                if seg_len >= 8:
+                    height = struct.unpack(">H", data[pos + 3 : pos + 5])[0]
+                    width = struct.unpack(">H", data[pos + 5 : pos + 7])[0]
+                    components = data[pos + 7]
+                break
+            pos += seg_len
+        if width <= 0 or height <= 0 or components not in (1, 3, 4):
+            return None
+        color_space = {1: "DeviceGray", 3: "DeviceRGB", 4: "DeviceCMYK"}[components]
+        decode = "1 0 1 0 1 0 1 0" if components == 4 else None
+        return _PdfImage(width, height, data, "DCTDecode", color_space, decode)
+    except Exception:
+        return None
+
+
+def _paeth(a: int, b: int, c: int) -> int:
+    p = a + b - c
+    pa, pb, pc = abs(p - a), abs(p - b), abs(p - c)
+    if pa <= pb and pa <= pc:
+        return a
+    return b if pb <= pc else c
+
+
+def _png_image(data: bytes) -> Optional[_PdfImage]:
+    """Decodes a non-interlaced 8-bit PNG into RGB and flate-compresses it."""
+    if not data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return None
+    try:
+        pos = 8
+        width = height = bit_depth = color_type = interlace = 0
+        idat: List[bytes] = []
+        palette: Optional[bytes] = None
+        transparency: Optional[bytes] = None
+        while pos + 8 <= len(data):
+            length = struct.unpack(">I", data[pos : pos + 4])[0]
+            ctype = data[pos + 4 : pos + 8]
+            body = data[pos + 8 : pos + 8 + length]
+            pos += 12 + length
+            if ctype == b"IHDR":
+                width, height, bit_depth, color_type, _comp, _filt, interlace = struct.unpack(">IIBBBBB", body[:13])
+            elif ctype == b"PLTE":
+                palette = body
+            elif ctype == b"tRNS":
+                transparency = body
+            elif ctype == b"IDAT":
+                idat.append(body)
+            elif ctype == b"IEND":
+                break
+        channels = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}.get(color_type)
+        if width <= 0 or height <= 0 or bit_depth != 8 or interlace != 0 or not channels or not idat:
+            return None
+        if color_type == 3 and not palette:
+            return None
+        raw = zlib.decompress(b"".join(idat))
+        stride = width * channels
+        if len(raw) < height * (stride + 1):
+            return None
+        prev = bytearray(stride)
+        rgb = bytearray(width * height * 3)
+        out = 0
+        off = 0
+        for _y in range(height):
+            filt = raw[off]
+            off += 1
+            row = bytearray(raw[off : off + stride])
+            off += stride
+            if filt == 1:
+                for i in range(stride):
+                    row[i] = (row[i] + (row[i - channels] if i >= channels else 0)) & 0xFF
+            elif filt == 2:
+                for i in range(stride):
+                    row[i] = (row[i] + prev[i]) & 0xFF
+            elif filt == 3:
+                for i in range(stride):
+                    left = row[i - channels] if i >= channels else 0
+                    row[i] = (row[i] + ((left + prev[i]) // 2)) & 0xFF
+            elif filt == 4:
+                for i in range(stride):
+                    left = row[i - channels] if i >= channels else 0
+                    up_left = prev[i - channels] if i >= channels else 0
+                    row[i] = (row[i] + _paeth(left, prev[i], up_left)) & 0xFF
+            elif filt != 0:
+                return None
+
+            for x in range(width):
+                if color_type == 0:
+                    r = g = b = row[x]
+                    a = 255
+                elif color_type == 2:
+                    base = x * 3
+                    r, g, b, a = row[base], row[base + 1], row[base + 2], 255
+                elif color_type == 3:
+                    idx = row[x]
+                    base = idx * 3
+                    if palette is None or base + 2 >= len(palette):
+                        r = g = b = 0
+                    else:
+                        r, g, b = palette[base], palette[base + 1], palette[base + 2]
+                    a = transparency[idx] if transparency and idx < len(transparency) else 255
+                elif color_type == 4:
+                    base = x * 2
+                    r = g = b = row[base]
+                    a = row[base + 1]
+                else:
+                    base = x * 4
+                    r, g, b, a = row[base], row[base + 1], row[base + 2], row[base + 3]
+                if a != 255:
+                    r = (r * a + 255 * (255 - a)) // 255
+                    g = (g * a + 255 * (255 - a)) // 255
+                    b = (b * a + 255 * (255 - a)) // 255
+                rgb[out : out + 3] = bytes((r, g, b))
+                out += 3
+            prev = row
+        return _PdfImage(width, height, zlib.compress(bytes(rgb)), "FlateDecode", "DeviceRGB")
+    except Exception:
+        return None
+
+
+def _pillow_image(path: str) -> Optional[_PdfImage]:
+    """Optional fallback for formats Pillow can read; resizes large photos."""
+    try:
+        from io import BytesIO
+        from PIL import Image, ImageOps
+
+        with Image.open(path) as im:
+            im.load()
+            im = ImageOps.exif_transpose(im)
+            if im.mode in ("RGBA", "LA", "P", "PA"):
+                im = im.convert("RGBA")
+                bg = Image.new("RGB", im.size, (255, 255, 255))
+                bg.paste(im, mask=im.getchannel("A"))
+                im = bg
+            else:
+                im = im.convert("RGB")
+            if max(im.size) > 1800:
+                im.thumbnail((1800, 1800), Image.LANCZOS)
+            buf = BytesIO()
+            im.save(buf, format="JPEG", quality=88, optimize=True)
+            return _PdfImage(im.width, im.height, buf.getvalue(), "DCTDecode", "DeviceRGB")
+    except Exception:
+        return None
+
+
+def _svg_image(path: str) -> Optional[_PdfImage]:
+    """Optional SVG support through rsvg-convert when it is installed."""
+    try:
+        import shutil
+        import subprocess
+
+        exe = shutil.which("rsvg-convert")
+        if not exe:
+            return None
+        proc = subprocess.run([exe, "-f", "png", path], capture_output=True, timeout=15, check=True)
+        return _png_image(proc.stdout)
+    except Exception:
+        return None
+
+
+def _load_pdf_image(path: str) -> Optional[_PdfImage]:
+    ext = os.path.splitext(path)[1].lower()
+    if ext == ".svg":
+        return _svg_image(path)
+    img = _pillow_image(path)
+    if img:
+        return img
+    try:
+        with open(path, "rb") as f:
+            data = f.read()
+    except OSError:
+        return None
+    if data.startswith(b"\xff\xd8"):
+        return _jpeg_image(data)
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return _png_image(data)
+    return None
+
+
 class _PdfDocBuilder:
-    def __init__(self, doc_title: str, category: str, updated_date: str, source_label: str):
+    def __init__(
+        self,
+        doc_title: str,
+        category: str,
+        updated_date: str,
+        source_label: str,
+        image_resolver: Optional[Callable[[str], Optional[str]]] = None,
+    ):
         self.doc_title = _clean_pdf_text(doc_title) or "BenchBear Project Summary"
         self.category = _clean_pdf_text(category)
         self.updated_date = _clean_pdf_text(updated_date)
         self.source_label = _clean_pdf_text(source_label)
+        self.image_resolver = image_resolver
+        self.images_by_path: Dict[str, _PdfImage] = {}
+        self.image_order: List[_PdfImage] = []
         self.pages: List[List[str]] = []
         self.y = TOP_Y
         self._start_page(first=True)
@@ -225,6 +501,43 @@ class _PdfDocBuilder:
             self._cur().append(f"{fill_rgb} rg {x:.2f} {y:.2f} {w:.2f} {h:.2f} re f")
         elif stroke_rgb:
             self._cur().append(f"{stroke_rgb} RG 0.50 w {x:.2f} {y:.2f} {w:.2f} {h:.2f} re S")
+
+    def add_image(self, src: str, alt: str = "") -> None:
+        if not self.image_resolver:
+            return
+        try:
+            path = self.image_resolver(src)
+        except Exception:
+            path = None
+        if not path or not os.path.isfile(path):
+            return
+        key = os.path.realpath(path)
+        image = self.images_by_path.get(key)
+        if image is None:
+            image = _load_pdf_image(path)
+            if image is None:
+                return
+            image.name = f"Im{len(self.image_order) + 1}"
+            self.images_by_path[key] = image
+            self.image_order.append(image)
+
+        max_w = CONTENT_W
+        max_h = 330.0
+        scale = min(max_w / float(image.width), max_h / float(image.height), 1.0)
+        draw_w = max(1.0, image.width * scale)
+        draw_h = max(1.0, image.height * scale)
+        self.ensure_space(draw_h + 18.0)
+        x = MARGIN_X + (CONTENT_W - draw_w) / 2.0
+        y = self.y - draw_h
+        self._cur().append(f"q {draw_w:.2f} 0 0 {draw_h:.2f} {x:.2f} {y:.2f} cm /{image.name} Do Q")
+        self.y = y - 8.0
+
+        caption = _strip_inline_md(alt)
+        if caption:
+            self.ensure_space(11.0)
+            self._text(MARGIN_X, self.y, 8.0, "/F1", "0.400 0.450 0.520", _truncate_chars(caption, 92))
+            self.y -= 10.0
+        self.y -= 3.0
 
     def add_heading(self, level: int, raw_text: str) -> None:
         clean = _strip_inline_md(raw_text)
@@ -387,24 +700,31 @@ class _PdfDocBuilder:
 
         # Object numbers:
         # 1: Catalog, 2: Pages, 3: F1 Helvetica, 4: F2 Helvetica-Bold, 5: F3 Courier
-        # For each page i (0..total-1):
-        #   page_obj = 6 + i*2
-        #   content_obj = 7 + i*2
+        # Then image XObjects, then two objects per page.
+        image_base = 6
+        page_base = image_base + len(self.image_order)
         objects: List[bytes] = []
-        page_refs = " ".join(f"{6 + i * 2} 0 R" for i in range(total))
+        page_refs = " ".join(f"{page_base + i * 2} 0 R" for i in range(total))
         objects.append(b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n")
         objects.append(f"2 0 obj\n<< /Type /Pages /Kids [{page_refs}] /Count {total} >>\nendobj\n".encode("ascii"))
         objects.append(b"3 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n")
         objects.append(b"4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>\nendobj\n")
         objects.append(b"5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Courier >>\nendobj\n")
 
+        image_entries: List[str] = []
+        for i, image in enumerate(self.image_order):
+            obj_num = image_base + i
+            objects.append(image.object_bytes(obj_num))
+            image_entries.append(f"/{image.name} {obj_num} 0 R")
+        xobject_res = f" /XObject << {' '.join(image_entries)} >>" if image_entries else ""
+
         for i, comp in enumerate(streams):
-            p_num = 6 + i * 2
+            p_num = page_base + i * 2
             c_num = p_num + 1
             page_obj = (
                 f"{p_num} 0 obj\n"
                 f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {PAGE_W:.0f} {PAGE_H:.0f}] "
-                f"/Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R >> >> "
+                f"/Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R >>{xobject_res} >> "
                 f"/Contents {c_num} 0 R >>\n"
                 f"endobj\n"
             ).encode("ascii")
@@ -442,6 +762,7 @@ def render_markdown_to_pdf(
     category: str = "",
     updated_date: str = "",
     source_label: str = "",
+    image_resolver: Optional[Callable[[str], Optional[str]]] = None,
 ) -> bytes:
     """Renders a project Markdown summary article into US Letter PDF 1.4 bytes."""
     lines = _strip_frontmatter(markdown_text)
@@ -454,7 +775,9 @@ def render_markdown_to_pdf(
                 resolved_title = _strip_inline_md(st[2:])
                 break
 
-    builder = _PdfDocBuilder(resolved_title or "BenchBear Project", category, updated_date, source_label)
+    builder = _PdfDocBuilder(
+        resolved_title or "BenchBear Project", category, updated_date, source_label, image_resolver
+    )
 
     idx = 0
     n = len(lines)
@@ -485,6 +808,20 @@ def render_markdown_to_pdf(
             if idx < n and lines[idx].strip().startswith("```"):
                 idx += 1
             builder.add_code_block(code_lines)
+            continue
+
+        # Images (HTML gallery cards and Markdown image syntax)
+        image_refs, line_without_images = _extract_image_refs(stripped)
+        if image_refs:
+            flush_para()
+            leftover = _strip_inline_md(line_without_images)
+            alts = [alt for _src, alt in image_refs]
+            if leftover and not _is_image_caption(leftover, alts):
+                builder.add_paragraph(leftover)
+            for src, alt in image_refs:
+                if not src.lower().startswith("data:"):
+                    builder.add_image(src, alt)
+            idx += 1
             continue
 
         # Horizontal rule

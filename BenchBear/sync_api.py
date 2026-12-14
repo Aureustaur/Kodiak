@@ -38,6 +38,8 @@ WIKI_DIR = os.path.dirname(os.path.abspath(__file__))
 WORKSPACE_DIR = str(ensure_workspace_ready())
 MAKE_WIKI_SCRIPT = os.path.join(WIKI_DIR, "make_wiki.py")
 BUILD_WIKI_SCRIPT = os.path.join(WIKI_DIR, "build_wiki.py")
+INSPECT_SCRIPT = os.path.join(WIKI_DIR, "inspect_projects.py")
+REBUILD_SCRIPT = os.path.join(WIKI_DIR, "rebuild_accurate_docs.py")
 PROJECTS_JSON = os.path.join(WORKSPACE_DIR, "docs", "projects.json")
 INV_PATH = os.path.join(WORKSPACE_DIR, "projects_inventory.json")
 SERVICE_FILE = os.path.expanduser("~/.config/systemd/user/benchbear.service")
@@ -369,6 +371,25 @@ class SyncAPIHandler(http.server.BaseHTTPRequestHandler):
         raw = self.rfile.read(length).decode("utf-8", errors="ignore")
         return json.loads(raw)
 
+    def _handle_session_recap(self):
+        """The five-line recap that Kodiak shares, or an empty list."""
+        payload = {"updated_at": "", "model": "", "lines": []}
+        try:
+            cfg = load_wiki_config()
+            path = os.path.join(str(cfg.get("data_dir") or ""), "session-recap.json")
+            with open(path, "r", encoding="utf-8") as handle:
+                data = json.load(handle)
+            if isinstance(data, dict):
+                payload["updated_at"] = str(data.get("updated_at") or "")
+                payload["model"] = str(data.get("model") or "")
+                lines = data.get("lines")
+                if isinstance(lines, list):
+                    payload["lines"] = [str(line) for line in lines][:5]
+        except (OSError, ValueError):
+            pass
+        self._send_cors_headers(200, extra_headers={"Cache-Control": "no-store"})
+        self.wfile.write(json.dumps(payload).encode("utf-8"))
+
     def do_OPTIONS(self):
         self._send_cors_headers(204)
 
@@ -377,6 +398,9 @@ class SyncAPIHandler(http.server.BaseHTTPRequestHandler):
         if parsed.path.startswith("/health"):
             self._send_cors_headers(200, extra_headers={"Cache-Control": "no-store"})
             self.wfile.write(json.dumps({"ok": True, "service": "benchbear-sync"}).encode("utf-8"))
+            return
+        if parsed.path.startswith("/session-recap"):
+            self._handle_session_recap()
             return
         if parsed.path.startswith("/service-status"):
             self._send_cors_headers(200, extra_headers={"Cache-Control": "no-store"})
@@ -784,6 +808,32 @@ class SyncAPIHandler(http.server.BaseHTTPRequestHandler):
                 return target_real, 200
         return None, 404
 
+    def _pdf_image_resolver(self, meta: Dict[str, Any]):
+        """Returns a resolver that maps document image URLs to safe local project files."""
+        cfg = load_wiki_config()
+        projects_dirs = _get_configured_dirs(cfg)
+        project_name = (meta.get("name") or "").strip()
+        project_dir = resolve_project_path(project_name, projects_dirs) if project_name else None
+
+        def resolve(src: str):
+            raw = (src or "").strip()
+            if not raw or raw.lower().startswith("data:"):
+                return None
+            parsed = urllib.parse.urlparse(raw)
+            path = urllib.parse.unquote(parsed.path or "")
+            if path.startswith("/files/"):
+                target, _forbidden = self._resolve_safe_project_file(path[len("/files/") :], projects_dirs)
+                return target
+            if parsed.scheme or parsed.netloc or not project_dir or not path:
+                return None
+            base = os.path.realpath(project_dir)
+            target = os.path.realpath(os.path.join(base, path.lstrip("/")))
+            if target.startswith(base + os.sep) and os.path.isfile(target):
+                return target
+            return None
+
+        return resolve
+
     def _handle_export_pdf(self, parsed):
         qs = urllib.parse.parse_qs(parsed.query)
         raw_slug = (qs.get("slug") or qs.get("name") or [""])[0]
@@ -819,6 +869,7 @@ class SyncAPIHandler(http.server.BaseHTTPRequestHandler):
             category=meta.get("category") or "",
             updated_date=meta.get("modified_date") or "",
             source_label=meta.get("source_label") or "",
+            image_resolver=self._pdf_image_resolver(meta),
         )
         safe_fn = re.sub(r"[^A-Za-z0-9._-]+", "_", stem).strip("_") or "project"
         disp = "inline" if inline else "attachment"
@@ -843,23 +894,36 @@ class SyncAPIHandler(http.server.BaseHTTPRequestHandler):
 
         try:
             before_count = len(load_json_file(PROJECTS_JSON, []))
-            proc = subprocess.run(
-                [sys.executable, MAKE_WIKI_SCRIPT],
-                cwd=WIKI_DIR,
-                capture_output=True,
-                text=True,
-                timeout=300,
-            )
+            scripts = [INSPECT_SCRIPT, REBUILD_SCRIPT, MAKE_WIKI_SCRIPT]
+            outputs = []
+            warnings = []
+            error = None
+            for script in scripts:
+                proc = subprocess.run(
+                    [sys.executable, script],
+                    cwd=WIKI_DIR,
+                    capture_output=True,
+                    text=True,
+                    timeout=300,
+                )
+                if (proc.stdout or "").strip():
+                    outputs.append((proc.stdout or "").strip())
+                if proc.returncode != 0:
+                    failure = f"{os.path.basename(script)}: {(proc.stderr or proc.stdout or '').strip()}"
+                    if script == MAKE_WIKI_SCRIPT:
+                        error = failure
+                        break
+                    warnings.append(failure)
             after_count = len(load_json_file(PROJECTS_JSON, []))
-            ok = proc.returncode == 0
             payload = {
-                "ok": ok,
+                "ok": error is None,
                 "projects_count": after_count,
                 "added_count": max(0, after_count - before_count),
-                "output": (proc.stdout or "").strip(),
-                "error": (proc.stderr or "").strip() if not ok else None,
+                "output": "\n".join(outputs),
+                "warnings": warnings,
+                "error": error,
             }
-            self._send_cors_headers(200 if ok else 500, extra_headers={"Cache-Control": "no-store"})
+            self._send_cors_headers(200 if error is None else 500, extra_headers={"Cache-Control": "no-store"})
             self.wfile.write(json.dumps(payload).encode("utf-8"))
         except Exception as exc:
             self._send_cors_headers(500, extra_headers={"Cache-Control": "no-store"})

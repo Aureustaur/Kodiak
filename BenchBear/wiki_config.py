@@ -2,21 +2,23 @@
 """
 wiki_config.py - Centralized configuration loader for BenchBear.
 
-Supports ~/.config/benchbear/wiki.toml or ./wiki.toml, environment variables,
-and clean defaults.
+Supports ~/.config/benchbear/wiki.toml or ./wiki.toml with fallback to legacy
+and Kodiak configs (~/.config/projects-parts-wiki/wiki.toml, ~/.config/kodiak/wiki.toml),
+environment variables, and clean defaults.
 """
 import json
 import os
+import re
 import shutil
 from pathlib import Path
-from typing import Any, Dict
+from typing import Any, Dict, List, Optional, Tuple
 
 WIKI_DIR = Path(__file__).resolve().parent
 
 
 def get_workspace_dir() -> Path:
     """Returns WIKI_DIR when writable, else a per-user writable workspace directory."""
-    env_ws = os.environ.get("BENCHBEAR_WORKSPACE")
+    env_ws = os.environ.get("BENCHBEAR_WORKSPACE") or os.environ.get("BENCHBEAR_HOME")
     if env_ws:
         return Path(env_ws).expanduser()
     if os.access(WIKI_DIR, os.W_OK):
@@ -57,6 +59,8 @@ def ensure_workspace_ready() -> Path:
 
     src_mkdocs = WIKI_DIR / "mkdocs.yml"
     dst_mkdocs = ws / "mkdocs.yml"
+    if not src_mkdocs.is_file():
+        src_mkdocs = WIKI_DIR / "mkdocs.example.yml"
     if src_mkdocs.is_file() and not dst_mkdocs.is_file():
         shutil.copy2(src_mkdocs, dst_mkdocs)
 
@@ -87,11 +91,15 @@ DEFAULT_CATEGORIES = {
 
 
 def _parse_toml_fallback(content: str) -> Dict[str, Any]:
-    """Basic fallback TOML parser for simple string/int/list values."""
+    """Basic fallback TOML parser for simple string/int/list values (including multi-line arrays)."""
     res: Dict[str, Any] = {}
     current_section = None
-    for line in content.splitlines():
-        line = line.strip()
+    lines = content.splitlines()
+    idx = 0
+    while idx < len(lines):
+        raw_line = lines[idx]
+        idx += 1
+        line = raw_line.strip()
         if not line or line.startswith("#"):
             continue
         if line.startswith("[") and line.endswith("]"):
@@ -103,6 +111,17 @@ def _parse_toml_fallback(content: str) -> Dict[str, Any]:
             key, val = line.split("=", 1)
             key = key.strip().strip('"').strip("'")
             val = val.strip()
+            if val.startswith("[") and not val.endswith("]"):
+                buf = [val]
+                while idx < len(lines):
+                    nxt = lines[idx].strip()
+                    idx += 1
+                    if nxt and not nxt.startswith("#"):
+                        buf.append(nxt)
+                    if "]" in nxt:
+                        break
+                val = " ".join(buf)
+
             if val.startswith('"') and val.endswith('"'):
                 parsed_val: Any = val[1:-1]
             elif val.startswith("'") and val.endswith("'"):
@@ -143,6 +162,8 @@ def _resolve_config_file(config_path: str = None) -> Path | None:
     candidates = [
         Path("~/.config/benchbear/wiki.toml").expanduser(),
         WIKI_DIR / "wiki.toml",
+        Path("~/.config/projects-parts-wiki/wiki.toml").expanduser(),
+        Path("~/.config/kodiak/wiki.toml").expanduser(),
     ]
     for candidate in candidates:
         if candidate.is_file():
@@ -151,11 +172,20 @@ def _resolve_config_file(config_path: str = None) -> Path | None:
 
 
 def _default_overrides_path() -> str:
-    return str(Path("~/.config/benchbear/project_overrides.json").expanduser())
+    benchbear_ovr = Path("~/.config/benchbear/project_overrides.json").expanduser()
+    standalone_ovr = Path("~/.config/projects-parts-wiki/project_overrides.json").expanduser()
+    kodiak_ovr = Path("~/.config/kodiak/project_overrides.json").expanduser()
+    if benchbear_ovr.is_file():
+        return str(benchbear_ovr)
+    if standalone_ovr.is_file():
+        return str(standalone_ovr)
+    if kodiak_ovr.is_file():
+        return str(kodiak_ovr)
+    return str(benchbear_ovr)
 
 
 def _default_data_dir() -> str:
-    """Use portable data beside BenchBear when writable, else a Kodiak user-data path."""
+    """Use portable data beside BenchBear when writable, else a per-user BenchBear data path."""
     local_data = WIKI_DIR / "data"
     if os.access(WIKI_DIR, os.W_OK):
         return str(local_data)
@@ -165,11 +195,199 @@ def _default_data_dir() -> str:
     return str(Path("~/.local/share/kodiak/benchbear-data").expanduser())
 
 
+def resolve_writable_config_file(config_path: str = None) -> Path:
+    """Returns the resolved wiki.toml path, or ~/.config/benchbear/wiki.toml if none exists yet."""
+    if config_path:
+        return Path(config_path).expanduser()
+    existing = _resolve_config_file(None)
+    if existing is not None:
+        return existing
+    return Path("~/.config/benchbear/wiki.toml").expanduser()
+
+
+def normalize_projects_dirs(raw_dirs: Any) -> List[str]:
+    """Normalizes a folder string or iterable of folder paths, removing empties and duplicates."""
+    if raw_dirs is None:
+        items: List[Any] = []
+    elif isinstance(raw_dirs, (str, Path)):
+        items = [raw_dirs]
+    elif isinstance(raw_dirs, (list, tuple, set)):
+        items = list(raw_dirs)
+    else:
+        items = []
+
+    out: List[str] = []
+    seen_real = set()
+    for item in items:
+        s = str(item or "").strip()
+        if not s:
+            continue
+        expanded = str(Path(s).expanduser())
+        if not expanded:
+            continue
+        norm = os.path.normpath(expanded)
+        try:
+            key = os.path.realpath(norm) if os.path.exists(norm) else os.path.abspath(norm)
+        except Exception:
+            key = norm
+        if key in seen_real:
+            continue
+        seen_real.add(key)
+        out.append(norm)
+    return out
+
+
+def iter_project_folders(projects_dirs: List[str]) -> List[Tuple[str, str, str]]:
+    """
+    Collects all project subdirectories across configured root folders.
+    Returns [(display_name, project_full_path, root_dir), ...], deduplicated by realpath
+    and disambiguated when different roots contain identically named folders.
+    """
+    discovered: List[Tuple[str, str, str]] = []
+    seen_real_projects = set()
+    used_names = set()
+
+    for root in normalize_projects_dirs(projects_dirs):
+        if not os.path.isdir(root):
+            continue
+        root_label = os.path.basename(root.rstrip(os.sep)) or "root"
+        try:
+            entries = sorted(os.listdir(root))
+        except OSError:
+            continue
+        for proj_name in entries:
+            if proj_name.startswith("."):
+                continue
+            proj_path = os.path.join(root, proj_name)
+            if not os.path.isdir(proj_path):
+                continue
+            try:
+                real_p = os.path.realpath(proj_path)
+            except Exception:
+                real_p = os.path.abspath(proj_path)
+            if real_p in seen_real_projects:
+                continue
+            seen_real_projects.add(real_p)
+
+            display_name = proj_name
+            if display_name.lower() in used_names:
+                candidate = f"{proj_name} ({root_label})"
+                suffix = 2
+                while candidate.lower() in used_names:
+                    candidate = f"{proj_name} ({root_label} {suffix})"
+                    suffix += 1
+                display_name = candidate
+            used_names.add(display_name.lower())
+            discovered.append((display_name, proj_path, root))
+
+    return discovered
+
+
+def resolve_project_path(project_name: str, projects_dirs: List[str]) -> Optional[str]:
+    """Resolves a display project name (or underscore variant) to its actual folder path."""
+    target_norm = (project_name or "").strip().replace(" ", "_").lower()
+    if not target_norm:
+        return None
+    for display_name, full_path, _root in iter_project_folders(projects_dirs):
+        if display_name == project_name or display_name.replace(" ", "_").lower() == target_norm:
+            return full_path
+    return None
+
+
+def summarize_projects_dirs(projects_dirs: List[str]) -> List[Dict[str, Any]]:
+    """Returns existence and immediate project-folder count for each configured root."""
+    rows: List[Dict[str, Any]] = []
+    for d in normalize_projects_dirs(projects_dirs):
+        exists = os.path.isdir(d)
+        count = 0
+        if exists:
+            try:
+                count = sum(
+                    1
+                    for name in os.listdir(d)
+                    if not name.startswith(".") and os.path.isdir(os.path.join(d, name))
+                )
+            except OSError:
+                count = 0
+        rows.append({"path": d, "exists": exists, "project_count": count})
+    return rows
+
+
+def save_projects_dirs(dirs: List[str], config_path: str = None) -> Tuple[Path, List[str]]:
+    """Persists `projects_dirs` (and compatibility `projects_dir`) in wiki.toml while preserving other keys."""
+    clean = normalize_projects_dirs(dirs)
+
+    target = resolve_writable_config_file(config_path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+
+    existing_text = ""
+    if target.is_file():
+        existing_text = target.read_text(encoding="utf-8")
+
+    if clean:
+        block_lines = ["projects_dirs = ["]
+        for p in clean:
+            block_lines.append(f"  {json.dumps(p)},")
+        block_lines.append("]")
+        block_lines.append(f"projects_dir = {json.dumps(clean[0])}")
+        new_block = "\n".join(block_lines)
+    else:
+        new_block = 'projects_dirs = []\nprojects_dir = ""'
+
+    if not existing_text.strip():
+        target.write_text(
+            "# BenchBear Configuration\n" + new_block + "\n",
+            encoding="utf-8",
+        )
+        return target, clean
+
+    lines = existing_text.splitlines()
+    kept_top: List[str] = []
+    tail_lines: List[str] = []
+    in_section = False
+    skip_array = False
+
+    for i, raw in enumerate(lines):
+        stripped = raw.strip()
+        if not in_section and stripped.startswith("[") and not stripped.startswith("[["):
+            in_section = True
+            tail_lines = lines[i:]
+            break
+        if skip_array:
+            if "]" in stripped:
+                skip_array = False
+            continue
+        if re.match(r"^(?:projects_dirs|projects_dir)\s*=", stripped):
+            val_part = stripped.split("=", 1)[1].strip()
+            if val_part.startswith("[") and "]" not in val_part:
+                skip_array = True
+            continue
+        kept_top.append(raw)
+
+    while kept_top and not kept_top[-1].strip():
+        kept_top.pop()
+
+    out_parts: List[str] = []
+    if kept_top:
+        out_parts.extend(kept_top)
+        out_parts.append("")
+    out_parts.append(new_block)
+    if tail_lines:
+        out_parts.append("")
+        out_parts.extend(tail_lines)
+
+    target.write_text("\n".join(out_parts).rstrip() + "\n", encoding="utf-8")
+    return target, clean
+
+
 def load_wiki_config(config_path: str = None) -> Dict[str, Any]:
-    """Loads BenchBear wiki.toml with environment variable overrides."""
+    """Loads standalone BenchBear or Kodiak wiki.toml with environment variable overrides."""
+    std_default = str(Path("~/Projects").expanduser())
     cfg: Dict[str, Any] = {
         "site_name": "BenchBear",
-        "projects_dir": None,
+        "projects_dir": std_default,
+        "projects_dirs": [std_default],
+        "config_file": str(resolve_writable_config_file(config_path)),
         "site_domain": "benchbear.localhost",
         "ollama_url": "http://127.0.0.1:11434",
         "ollama_model": "qwen2.5-coder:7b",
@@ -184,7 +402,12 @@ def load_wiki_config(config_path: str = None) -> Dict[str, Any]:
     }
 
     target = _resolve_config_file(config_path)
+    has_explicit_multi = False
+    has_explicit_single = False
+    parsed_dirs: List[str] = []
+
     if target is not None:
+        cfg["config_file"] = str(target)
         try:
             try:
                 import tomllib
@@ -213,8 +436,13 @@ def load_wiki_config(config_path: str = None) -> Dict[str, Any]:
                 if k in file_cfg and file_cfg[k] not in (None, ""):
                     cfg[k] = file_cfg[k]
 
-            if "projects_dir" in file_cfg and file_cfg["projects_dir"]:
-                cfg["projects_dir"] = str(Path(file_cfg["projects_dir"]).expanduser())
+            if "projects_dirs" in file_cfg and isinstance(file_cfg["projects_dirs"], list):
+                parsed_dirs = normalize_projects_dirs(file_cfg["projects_dirs"])
+                has_explicit_multi = True
+            if not has_explicit_multi and "projects_dir" in file_cfg and file_cfg["projects_dir"]:
+                parsed_dirs = normalize_projects_dirs([file_cfg["projects_dir"]])
+                has_explicit_single = bool(parsed_dirs)
+
             if "data_dir" in file_cfg and file_cfg["data_dir"]:
                 data_p = Path(file_cfg["data_dir"]).expanduser()
                 if not data_p.is_absolute():
@@ -228,8 +456,22 @@ def load_wiki_config(config_path: str = None) -> Dict[str, Any]:
             print(f":: [BenchBear] Warning: Failed parsing {target}: {e}")
 
     # Environment variable overrides
-    if os.environ.get("PROJECTS_DIR"):
-        cfg["projects_dir"] = os.path.realpath(os.path.expanduser(os.environ["PROJECTS_DIR"]))
+    if os.environ.get("PROJECTS_DIRS"):
+        raw_env_dirs = [p for p in os.environ["PROJECTS_DIRS"].split(os.pathsep) if p.strip()]
+        env_dirs = normalize_projects_dirs(raw_env_dirs)
+        if env_dirs:
+            parsed_dirs = env_dirs
+    elif os.environ.get("PROJECTS_DIR") and not has_explicit_multi:
+        env_dirs = normalize_projects_dirs([os.environ["PROJECTS_DIR"]])
+        if env_dirs:
+            parsed_dirs = env_dirs
+
+    if not parsed_dirs and not has_explicit_multi and not has_explicit_single:
+        parsed_dirs = [std_default]
+
+    cfg["projects_dirs"] = parsed_dirs
+    cfg["projects_dir"] = parsed_dirs[0] if parsed_dirs else ""
+
     if os.environ.get("WIKI_DOMAIN"):
         cfg["site_domain"] = os.environ["WIKI_DOMAIN"]
     if os.environ.get("WIKI_SITE_NAME"):
@@ -262,10 +504,6 @@ def load_wiki_config(config_path: str = None) -> Dict[str, Any]:
         cfg["ollama_model"] = os.environ["OLLAMA_MODEL"]
     if os.environ.get("OLLAMA_URL"):
         cfg["ollama_url"] = os.environ["OLLAMA_URL"]
-
-    if not cfg["projects_dir"] or not os.path.isdir(cfg["projects_dir"]):
-        std_p = Path("~/Projects").expanduser()
-        cfg["projects_dir"] = str(std_p)
 
     return cfg
 

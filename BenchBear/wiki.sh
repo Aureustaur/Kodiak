@@ -202,7 +202,9 @@ sync_catalog() {
     if [[ -x "$RUST_BIN" ]]; then
         "$RUST_BIN" --wiki-root "$WORKSPACE_DIR" --data-dir "$DATA_DIR" export >/dev/null || true
     fi
-    "$python_bin" "$WIKI_DIR/make_wiki.py" >/dev/null
+    "$python_bin" "$WIKI_DIR/inspect_projects.py" >/dev/null || echo ":: [BenchBear] Project scan failed. Using existing project data." >&2
+    "$python_bin" "$WIKI_DIR/rebuild_accurate_docs.py" >/dev/null || echo ":: [BenchBear] Page rebuild failed. Using existing project pages." >&2
+    "$python_bin" "$WIKI_DIR/make_wiki.py" >/dev/null || echo ":: [BenchBear] Catalog refresh failed. Using the current catalog." >&2
 }
 
 build_documentation() {

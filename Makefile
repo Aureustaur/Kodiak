@@ -14,6 +14,7 @@ build:
 pkg: pkg-bundle
 
 pkg-bundle:
+	rm -f kodiak-*.pkg.tar.*
 	BUILDDIR=/tmp/kodiak-makepkg makepkg -sf --noconfirm
 	mkdir -p $(ARCH_BUNDLE_DIR)
 	rm -f $(ARCH_BUNDLE_DIR)/kodiak-*.pkg.tar.*

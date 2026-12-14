@@ -17,6 +17,7 @@ pub struct AppConfig {
     pub port_inventory: u16,
     pub default_currency: String,
     pub default_label_preset: String,
+    pub slicebear_config_dir: Option<PathBuf>,
 }
 
 impl AppConfig {
@@ -33,6 +34,7 @@ impl AppConfig {
         let mut data_dir = wiki_root.join("data");
         let mut default_currency = "USD".to_string();
         let mut default_label_preset = "2x1".to_string();
+        let mut slicebear_config_dir: Option<PathBuf> = None;
 
         if let Some(cfg_path) = find_config_file(&wiki_root) {
             if let Ok(raw) = fs::read_to_string(&cfg_path) {
@@ -70,6 +72,12 @@ impl AppConfig {
                     if let Some(v) = val.get("default_label_preset").and_then(|x| x.as_str()) {
                         if !v.is_empty() {
                             default_label_preset = v.to_string();
+                        }
+                    }
+                    if let Some(v) = val.get("slicebear_dir").and_then(|x| x.as_str()) {
+                        let v = v.trim();
+                        if !v.is_empty() {
+                            slicebear_config_dir = Some(resolve_rel_or_home(&wiki_root, v));
                         }
                     }
                 }
@@ -111,6 +119,15 @@ impl AppConfig {
                 default_label_preset = v;
             }
         }
+        for key in ["SLICEBEAR_DIR", "SLICEBEAR_CONFIG_DIR"] {
+            if let Ok(v) = env::var(key) {
+                let v = v.trim();
+                if !v.is_empty() {
+                    slicebear_config_dir = Some(expand_home(v));
+                    break;
+                }
+            }
+        }
 
         if let Some(d) = cli_data_dir {
             data_dir = if d.is_absolute() {
@@ -141,6 +158,7 @@ impl AppConfig {
             port_inventory,
             default_currency,
             default_label_preset,
+            slicebear_config_dir,
         }
     }
 }

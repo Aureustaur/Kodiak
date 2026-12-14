@@ -313,6 +313,7 @@ html[data-bb-theme="light"] .btn-ghost-danger:hover{background:rgba(185,28,28,0.
       <button type="button" class="tab-btn" data-tab="locations" onclick="switchTab('locations')">Locations &amp; Bins</button>
       <button type="button" class="tab-btn" data-tab="suppliers" onclick="switchTab('suppliers')">Suppliers &amp; Costs</button>
       <button type="button" class="tab-btn" data-tab="boms" onclick="switchTab('boms')">Project BOMs</button>
+      <button type="button" class="tab-btn" data-tab="printing" onclick="switchTab('printing')">3D Printing</button>
       <button type="button" class="tab-btn" data-tab="labels" onclick="switchTab('labels')">Label Studio</button>
     </nav>
     <section class="scan-inline" aria-label="Barcode scanner and quick lookup">
@@ -458,6 +459,105 @@ html[data-bb-theme="light"] .btn-ghost-danger:hover{background:rgba(185,28,28,0.
       </div>
     </div>
     <div id="bomsContainer"></div>
+  </section>
+
+  <!-- TAB: 3D PRINTING -->
+  <section id="tab-printing" class="tab-panel hidden">
+    <div class="card">
+      <div class="toolbar">
+        <strong>3D Printing Bench</strong>
+        <span id="printSummaryBadge" class="count-pill"></span>
+        <span id="slicebearStatus" class="mono" style="font-size:.78rem;color:var(--muted)"></span>
+        <div style="display:flex;gap:6px;margin-left:auto">
+          <button type="button" onclick="syncPrintingFromSliceBear()">Sync from SliceBear</button>
+          <button type="button" class="btn-primary" title="Merge this spool list into SliceBear. Spools that exist only in SliceBear are kept. Spools you deleted in BenchBear and kept deleted are removed." onclick="pushPrintingToSliceBear()">Push to SliceBear</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="toolbar">
+        <strong>Filament Spools</strong>
+        <span id="spoolCountBadge" class="count-pill" style="margin-right:auto"></span>
+      </div>
+      <div class="toolbar" style="align-items:flex-end">
+        <input type="hidden" id="spoolEditId" />
+        <input id="spoolName" placeholder="Spool name" style="max-width:180px" />
+        <input id="spoolMaterial" placeholder="Material" style="max-width:110px" />
+        <input id="spoolColorName" placeholder="Color name" style="max-width:120px" />
+        <input id="spoolColor" placeholder="#RRGGBB" style="max-width:100px" />
+        <input id="spoolFullG" type="number" min="1" value="1000" title="Full spool weight in grams" style="max-width:90px" />
+        <input id="spoolRemainingG" type="number" min="0" value="1000" title="Remaining weight in grams" style="max-width:90px" />
+        <button type="button" class="btn-primary" id="spoolSubmitBtn" onclick="saveSpool()">+ Add Spool</button>
+        <button type="button" class="btn-sm" id="spoolCancelBtn" style="display:none" onclick="cancelSpoolEdit()">Cancel</button>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Spool</th><th>Material</th><th>Color</th><th class="num">Left</th><th class="num">Full</th><th>Remaining</th><th class="num">Actions</th></tr></thead>
+          <tbody id="spoolTbody"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="toolbar">
+        <strong>Printers</strong>
+        <span id="machineCountBadge" class="count-pill" style="margin-right:auto"></span>
+      </div>
+      <div class="toolbar" style="align-items:flex-end">
+        <input type="hidden" id="machineEditId" />
+        <input id="machineName" placeholder="Printer name" style="max-width:170px" />
+        <input id="machineFirmware" placeholder="Firmware" style="max-width:110px" />
+        <input id="machineKinematics" placeholder="Kinematics" style="max-width:120px" />
+        <input id="machineNozzle" type="number" step="0.1" min="0.1" value="0.4" title="Nozzle diameter in mm" style="max-width:90px" />
+        <input id="machineBedX" type="number" step="1" min="0" placeholder="Bed X" style="max-width:80px" />
+        <input id="machineBedY" type="number" step="1" min="0" placeholder="Bed Y" style="max-width:80px" />
+        <input id="machineBedZ" type="number" step="1" min="0" placeholder="Bed Z" style="max-width:80px" />
+        <button type="button" class="btn-primary" id="machineSubmitBtn" onclick="saveMachine()">+ Add Printer</button>
+        <button type="button" class="btn-sm" id="machineCancelBtn" style="display:none" onclick="cancelMachineEdit()">Cancel</button>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Printer</th><th>Firmware / Kinematics</th><th class="num">Nozzle</th><th>Build Volume</th><th>SliceBear Profile</th><th class="num">Actions</th></tr></thead>
+          <tbody id="machineTbody"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="toolbar">
+        <strong>STL, G-code &amp; Print Projects</strong>
+        <span id="jobCountBadge" class="count-pill" style="margin-right:auto"></span>
+      </div>
+      <div class="toolbar" style="align-items:flex-end">
+        <input id="jobTitle" placeholder="Print title" style="max-width:170px" />
+        <select id="jobKind" aria-label="File kind">
+          <option value="stl">STL</option>
+          <option value="gcode">G-code</option>
+          <option value="project">Project</option>
+        </select>
+        <select id="jobStatus" aria-label="Print status">
+          <option value="queued">Queued</option>
+          <option value="printing">Printing</option>
+          <option value="done">Done</option>
+          <option value="failed">Failed</option>
+        </select>
+        <input id="jobFile" placeholder="File or folder path" style="max-width:200px" />
+        <select id="jobMachine" aria-label="Printer"></select>
+        <select id="jobSpool" aria-label="Filament spool"></select>
+        <input id="jobPartSku" list="printPartList" placeholder="Search part SKU or name" autocomplete="off" style="max-width:190px" />
+        <datalist id="printPartList"></datalist>
+        <input id="jobGrams" type="number" step="0.1" min="0" placeholder="Grams" style="max-width:90px" />
+        <input id="jobMinutes" type="number" step="1" min="0" placeholder="Minutes" style="max-width:90px" />
+        <button type="button" class="btn-primary" onclick="addJob()">+ Add Item</button>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Print / File</th><th>Type</th><th>Status</th><th>Printer</th><th>Filament</th><th>Part</th><th class="num">Grams / Time</th><th class="num">Actions</th></tr></thead>
+          <tbody id="jobTbody"></tbody>
+        </table>
+      </div>
+    </div>
   </section>
 
   <!-- TAB 5: LABEL STUDIO -->
@@ -801,6 +901,19 @@ html[data-bb-theme="light"] .btn-ghost-danger:hover{background:rgba(185,28,28,0.
   </form>
 </dialog>
 
+<!-- SYNC CONFLICT MODAL -->
+<dialog id="syncConflictDialog" style="max-width:760px">
+  <div class="dialog-header">
+    <h3>Keep which values?</h3>
+    <button type="button" class="btn-sm" onclick="resolveSyncConflict('')" aria-label="Close">Close</button>
+  </div>
+  <div class="dialog-body" id="syncConflictBody"></div>
+  <div class="dialog-footer">
+    <button type="button" class="btn-primary" onclick="resolveSyncConflict('local')">Keep BenchBear</button>
+    <button type="button" onclick="resolveSyncConflict('remote')">Use SliceBear</button>
+  </div>
+</dialog>
+
 <!-- IMAGE LIGHTBOX MODAL -->
 <dialog id="imgLightbox">
   <div class="dialog-header">
@@ -829,7 +942,7 @@ html[data-bb-theme="light"] .btn-ghost-danger:hover{background:rgba(185,28,28,0.
   </div>
   <div class="dialog-footer">
     <button type="button" onclick="openUpdateCheck(true)">Re-check Now</button>
-    <a id="updateReleaseLink" class="btn" href="https://github.com/Aureustaur/BenchBear/releases" target="_blank" rel="noopener">Open GitHub Releases</a>
+    <a id="updateReleaseLink" class="btn" href="https://github.com/morganlowe/BenchBear/releases" target="_blank" rel="noopener">Open GitHub Releases</a>
     <button type="button" class="btn-primary" onclick="document.getElementById('updateDialog').close()">Close</button>
   </div>
 </dialog>
@@ -1009,7 +1122,8 @@ let state = {
   boms: [],
   valuation: null,
   reorder: [],
-  presets: []
+  presets: [],
+  printing: null
 };
 let camStream = null;
 let camTimer = null;
@@ -1168,22 +1282,25 @@ async function api(url, opts = {}) {
 
 async function refreshAll() {
   try {
-    const [parts, locations, suppliers, boms, valuation, reorder, presets] = await Promise.all([
+        const [parts, locations, suppliers, boms, valuation, reorder, presets, printing] = await Promise.all([
       api("/api/parts"),
       api("/api/locations"),
       api("/api/suppliers"),
       api("/api/boms"),
       api("/api/valuation"),
       api("/api/reorder"),
-      api("/api/labels/presets")
+      api("/api/labels/presets"),
+      api("/api/printing")
     ]);
-    state = { parts, locations, suppliers, boms, valuation, reorder, presets };
+
+    state = { parts, locations, suppliers, boms, valuation, reorder, presets, printing };
     updateHeaderStats();
     populateSelects();
     renderInventoryTable();
     renderLocationsTable();
     renderSuppliersAndCosts();
     renderBoms();
+    renderPrinting();
     populateLabelTargets();
     updateLabelPreview();
   } catch (err) {
@@ -4027,6 +4144,557 @@ async function openUpdateCheck(force = true) {
     `;
   } catch (err) {
     body.innerHTML = `<p style="color:var(--bad)">Failed to check updates: ${esc(err.message)}</p>`;
+  }
+}
+
+function printVal(id) {
+  const el = document.getElementById(id);
+  return el ? el.value.trim() : "";
+}
+
+function printNum(id) {
+  const el = document.getElementById(id);
+  const value = el ? parseFloat(el.value) : 0;
+  return Number.isFinite(value) ? value : 0;
+}
+
+function printGrams(value) {
+  return Math.round(Number(value) || 0) + " g";
+}
+
+function printBadge(status) {
+  const classes = { queued: "badge", printing: "badge-warn", done: "badge-ok", failed: "badge-bad" };
+  return `<span class="badge ${classes[status] || "badge"}">${esc(String(status || "").toUpperCase())}</span>`;
+}
+
+async function loadPrinting() {
+  try {
+    state.printing = await api("/api/printing");
+    renderPrinting();
+  } catch (err) {
+    showToast("Failed to load 3D printing data: " + err.message, true);
+  }
+}
+
+function renderPrinting() {
+  const data = state.printing || {};
+  const summary = data.summary || {};
+  const badge = document.getElementById("printSummaryBadge");
+  if (badge) {
+    const low = Number(summary.low_filament) || 0;
+    const spools = Number(summary.spools) || 0;
+    const machines = Number(summary.machines) || 0;
+    const jobs = Number(summary.jobs) || 0;
+    badge.innerHTML = `${spools} spool${spools === 1 ? "" : "s"} &middot; ${machines} printer${machines === 1 ? "" : "s"} &middot; ${jobs} print${jobs === 1 ? "" : "s"}` +
+      (low ? ` &middot; <span style="color:var(--warn)">${low} low</span>` : "");
+  }
+  const statusEl = document.getElementById("slicebearStatus");
+  const slicebear = data.slicebear;
+  if (statusEl) {
+    statusEl.textContent = slicebear && slicebear.detected
+      ? `SliceBear: ${slicebear.spool_count} spool${slicebear.spool_count === 1 ? "" : "s"}, ${slicebear.machine_count} printer${slicebear.machine_count === 1 ? "" : "s"} in ${slicebear.profile_dir}`
+      : "SliceBear not found. Set slicebear_dir in wiki.toml, or use the local spool list.";
+  }
+  renderSpools();
+  renderMachines();
+  renderJobs();
+  populatePrintSelects();
+}
+
+function renderSpools() {
+  const spools = (state.printing && state.printing.spools) || [];
+  const count = document.getElementById("spoolCountBadge");
+  if (count) count.textContent = `${spools.length} spool${spools.length === 1 ? "" : "s"}`;
+  const body = document.getElementById("spoolTbody");
+  if (!body) return;
+  const rows = spools.map(spool => {
+    const percent = Math.max(0, Math.min(100, Number(spool.percent_left) || 0));
+    const low = percent < 20;
+    const color = /^#[0-9A-Fa-f]{6}$/.test(spool.color_hex || "") ? spool.color_hex : "#C9CDD4";
+    return `<tr>
+      <td><strong>${esc(spool.name)}</strong>${spool.brand ? `<div style="font-size:.76rem;color:var(--muted)">${esc(spool.brand)}</div>` : ""}</td>
+      <td>${esc(spool.material || "-")}</td>
+      <td><span style="display:inline-flex;align-items:center;gap:6px"><span style="width:12px;height:12px;border-radius:50%;border:1px solid var(--border);background:${color}"></span>${esc(spool.color_name || spool.color_hex || "-")}</span></td>
+      <td class="num"${low ? ' style="color:var(--warn)"' : ""}><b>${printGrams(spool.remaining_g)}</b></td>
+      <td class="num">${printGrams(spool.full_g)}</td>
+      <td><div style="background:var(--surface-2);border:1px solid var(--border);border-radius:4px;height:8px"><div style="height:8px;border-radius:4px;width:${percent}%;background:${low ? "var(--bad)" : "var(--accent)"}"></div></div></td>
+      <td class="num" style="white-space:nowrap">
+        <button type="button" class="btn-sm" onclick="editSpool(${spool.id})">Edit</button>
+        <button type="button" class="btn-sm" onclick="useSpool(${spool.id})">Use</button>
+        <button type="button" class="btn-sm" onclick="refillSpool(${spool.id})">Refill</button>
+        <button type="button" class="btn-sm btn-danger" onclick="deleteSpool(${spool.id})">Delete</button>
+      </td>
+    </tr>`;
+  }).join("");
+  body.innerHTML = rows || `<tr><td colspan="7" style="color:var(--muted)">No filament spools yet. Add one here, or sync from SliceBear.</td></tr>`;
+}
+
+function renderMachines() {
+  const machines = (state.printing && state.printing.machines) || [];
+  const count = document.getElementById("machineCountBadge");
+  if (count) count.textContent = `${machines.length} printer${machines.length === 1 ? "" : "s"}`;
+  const body = document.getElementById("machineTbody");
+  if (!body) return;
+  const rows = machines.map(machine => {
+    const volume = machine.bed_x_mm > 0
+      ? (String(machine.kinematics || "").toLowerCase().includes("delta")
+          ? `Round ${Math.round(machine.bed_x_mm)} x ${Math.round(machine.bed_z_mm)} mm`
+          : `${Math.round(machine.bed_x_mm)} x ${Math.round(machine.bed_y_mm)} x ${Math.round(machine.bed_z_mm)} mm`)
+      : "-";
+    return `<tr>
+      <td><strong>${esc(machine.name)}</strong></td>
+      <td>${esc([machine.firmware, machine.kinematics].filter(Boolean).join(" / ") || "-")}</td>
+      <td class="num">${Number(machine.nozzle_mm || 0).toFixed(2)} mm</td>
+      <td>${esc(volume)}</td>
+      <td class="mono" style="font-size:.76rem;color:var(--muted);max-width:260px;overflow:hidden;text-overflow:ellipsis">${esc(machine.config_path || machine.slicebear_id || "-")}</td>
+      <td class="num" style="white-space:nowrap"><button type="button" class="btn-sm" onclick="editMachine(${machine.id})">Edit</button> <button type="button" class="btn-sm btn-danger" onclick="deleteMachine(${machine.id})">Delete</button></td>
+    </tr>`;
+  }).join("");
+  body.innerHTML = rows || `<tr><td colspan="6" style="color:var(--muted)">No printers yet. Add one here, or sync SliceBear profiles.</td></tr>`;
+}
+
+function renderJobs() {
+  const jobs = (state.printing && state.printing.jobs) || [];
+  const count = document.getElementById("jobCountBadge");
+  if (count) count.textContent = `${jobs.length} item${jobs.length === 1 ? "" : "s"}`;
+  const body = document.getElementById("jobTbody");
+  if (!body) return;
+  const rows = jobs.map(job => {
+    const actions = [];
+    if (job.status === "queued") {
+      actions.push(`<button type="button" class="btn-sm" onclick="setJobStatus(${job.id}, 'printing')">Start</button>`);
+    }
+    if (job.status !== "done") {
+      actions.push(`<button type="button" class="btn-sm" onclick="setJobStatus(${job.id}, 'done')">Done</button>`);
+    }
+    actions.push(`<button type="button" class="btn-sm btn-danger" onclick="deleteJob(${job.id})">Delete</button>`);
+    const grams = Number(job.grams_used) || 0;
+    const minutes = Number(job.minutes) || 0;
+    const partCell = job.part_sku
+      ? `<strong>${esc(job.part_sku)}</strong>` +
+        (job.part_name ? `<div style="font-size:.78rem">${esc(job.part_name)}</div>` : "") +
+        (job.part_projects ? `<div style="font-size:.72rem;color:var(--muted)">Project: ${esc(job.part_projects)}</div>` : "")
+      : "-";
+    return `<tr>
+      <td><strong>${esc(job.title)}</strong>${job.file_path ? `<div class="mono" style="font-size:.74rem;color:var(--muted);max-width:280px;overflow:hidden;text-overflow:ellipsis">${esc(job.file_path)}</div>` : ""}</td>
+      <td>${esc(String(job.kind || "").toUpperCase())}</td>
+      <td>${printBadge(job.status)}</td>
+      <td>${esc(job.machine_name || "-")}</td>
+      <td>${esc(job.spool_name || "-")}${job.stock_deducted ? ' <span class="badge badge-ok">Deducted</span>' : ""}</td>
+      <td>${partCell}</td>
+      <td class="num">${grams > 0 ? printGrams(grams) : "-"} / ${minutes > 0 ? minutes + " min" : "-"}</td>
+      <td class="num" style="white-space:nowrap">${actions.join(" ")}</td>
+    </tr>`;
+  }).join("");
+  body.innerHTML = rows || `<tr><td colspan="8" style="color:var(--muted)">No STL, G-code or print projects tracked yet.</td></tr>`;
+}
+
+function populatePrintSelects() {
+  const machines = (state.printing && state.printing.machines) || [];
+  const spools = (state.printing && state.printing.spools) || [];
+  const machineSelect = document.getElementById("jobMachine");
+  const spoolSelect = document.getElementById("jobSpool");
+  if (machineSelect) {
+    const previous = machineSelect.value;
+    machineSelect.innerHTML = `<option value="">No printer</option>` +
+      machines.map(machine => `<option value="${machine.id}">${esc(machine.name)}</option>`).join("");
+    if ([...machineSelect.options].some(option => option.value === previous)) machineSelect.value = previous;
+  }
+  if (spoolSelect) {
+    const previous = spoolSelect.value;
+    spoolSelect.innerHTML = `<option value="">No filament</option>` +
+      spools.map(spool => `<option value="${spool.id}">${esc(spool.name)} (${Math.round(Number(spool.remaining_g) || 0)} g)</option>`).join("");
+    if ([...spoolSelect.options].some(option => option.value === previous)) spoolSelect.value = previous;
+  }
+  const partList = document.getElementById("printPartList");
+  if (partList) {
+    const parts = [...(state.parts || [])].sort((a, b) => String(a.sku).localeCompare(String(b.sku)));
+    partList.innerHTML = parts.map(part =>
+      `<option value="${esc(part.sku)}">${esc(part.name)}${part.spec ? " - " + esc(part.spec) : ""}</option>`
+    ).join("");
+  }
+}
+
+let spoolEditOriginal = null;
+
+function resetSpoolForm() {
+  ["spoolName", "spoolMaterial", "spoolColorName", "spoolColor"].forEach(id => { document.getElementById(id).value = ""; });
+  document.getElementById("spoolFullG").value = "1000";
+  document.getElementById("spoolRemainingG").value = "1000";
+  document.getElementById("spoolEditId").value = "";
+  document.getElementById("spoolSubmitBtn").textContent = "+ Add Spool";
+  document.getElementById("spoolCancelBtn").style.display = "none";
+  spoolEditOriginal = null;
+}
+
+function cancelSpoolEdit() {
+  resetSpoolForm();
+}
+
+function editSpool(id) {
+  const spool = (state.printing && state.printing.spools || []).find(item => item.id === id);
+  if (!spool) return showToast("Filament spool not found", true);
+  spoolEditOriginal = spool;
+  document.getElementById("spoolEditId").value = spool.id;
+  document.getElementById("spoolName").value = spool.name || "";
+  document.getElementById("spoolMaterial").value = spool.material || "";
+  document.getElementById("spoolColorName").value = spool.color_name || "";
+  document.getElementById("spoolColor").value = spool.color_hex || "";
+  document.getElementById("spoolFullG").value = Number(spool.full_g) || 1000;
+  document.getElementById("spoolRemainingG").value = Number(spool.remaining_g) || 0;
+  document.getElementById("spoolSubmitBtn").textContent = "Save Spool";
+  document.getElementById("spoolCancelBtn").style.display = "inline-block";
+  document.getElementById("spoolName").focus();
+}
+
+async function saveSpool() {
+  const name = printVal("spoolName");
+  if (!name) return showToast("Spool name is required", true);
+  const full = printNum("spoolFullG") || 1000;
+  const remainingInput = document.getElementById("spoolRemainingG");
+  const remaining = remainingInput && remainingInput.value !== "" ? printNum("spoolRemainingG") : full;
+  const editId = printVal("spoolEditId");
+  const original = spoolEditOriginal || {};
+  const payload = {
+    name,
+    material: printVal("spoolMaterial"),
+    color_name: printVal("spoolColorName"),
+    color_hex: printVal("spoolColor"),
+    full_g: full,
+    remaining_g: remaining,
+    brand: original.brand || "",
+    diameter_mm: Number(original.diameter_mm) > 0 ? Number(original.diameter_mm) : 1.75,
+    price: Number(original.price) || 0,
+    location: original.location || "",
+    link: original.link || "",
+    notes: original.notes || "",
+    slicebear_id: original.slicebear_id || ""
+  };
+  if (editId) payload.id = Number(editId);
+  try {
+    await api("/api/printing/filament", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload)
+    });
+    const edited = !!editId;
+    resetSpoolForm();
+    await loadPrinting();
+    showToast(edited ? "Filament spool updated" : "Filament spool added");
+  } catch (err) {
+    showToast(err.message, true);
+  }
+}
+
+async function useSpool(id) {
+  const raw = prompt("Grams used from this spool:", "50");
+  if (raw === null) return;
+  const grams = parseFloat(raw);
+  if (!Number.isFinite(grams) || grams < 0) return showToast("Enter a gram value of 0 or more", true);
+  try {
+    await api(`/api/printing/filament/${id}/use`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ grams })
+    });
+    await loadPrinting();
+    showToast(`Used ${printGrams(grams)} of filament`);
+  } catch (err) {
+    showToast(err.message, true);
+  }
+}
+
+async function refillSpool(id) {
+  const raw = prompt("Grams to add back to this spool:", "100");
+  if (raw === null) return;
+  const grams = parseFloat(raw);
+  if (!Number.isFinite(grams) || grams <= 0) return showToast("Enter a gram value above 0", true);
+  try {
+    await api(`/api/printing/filament/${id}/refill`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ grams })
+    });
+    await loadPrinting();
+    showToast(`Added ${printGrams(grams)} to the spool`);
+  } catch (err) {
+    showToast(err.message, true);
+  }
+}
+
+async function deleteSpool(id) {
+  if (!confirm("Delete this filament spool?")) return;
+  try {
+    await api(`/api/printing/filament/${id}`, { method: "DELETE" });
+    await loadPrinting();
+    showToast("Filament spool deleted");
+  } catch (err) {
+    showToast(err.message, true);
+  }
+}
+
+let machineEditOriginal = null;
+
+function resetMachineForm() {
+  ["machineName", "machineFirmware", "machineKinematics", "machineBedX", "machineBedY", "machineBedZ"].forEach(id => { document.getElementById(id).value = ""; });
+  document.getElementById("machineNozzle").value = "0.4";
+  document.getElementById("machineEditId").value = "";
+  document.getElementById("machineSubmitBtn").textContent = "+ Add Printer";
+  document.getElementById("machineCancelBtn").style.display = "none";
+  machineEditOriginal = null;
+}
+
+function cancelMachineEdit() {
+  resetMachineForm();
+}
+
+function editMachine(id) {
+  const machine = (state.printing && state.printing.machines || []).find(item => item.id === id);
+  if (!machine) return showToast("Printer not found", true);
+  machineEditOriginal = machine;
+  document.getElementById("machineEditId").value = machine.id;
+  document.getElementById("machineName").value = machine.name || "";
+  document.getElementById("machineFirmware").value = machine.firmware || "";
+  document.getElementById("machineKinematics").value = machine.kinematics || "";
+  document.getElementById("machineNozzle").value = Number(machine.nozzle_mm) || 0.4;
+  document.getElementById("machineBedX").value = Number(machine.bed_x_mm) || 0;
+  document.getElementById("machineBedY").value = Number(machine.bed_y_mm) || 0;
+  document.getElementById("machineBedZ").value = Number(machine.bed_z_mm) || 0;
+  document.getElementById("machineSubmitBtn").textContent = "Save Printer";
+  document.getElementById("machineCancelBtn").style.display = "inline-block";
+  document.getElementById("machineName").focus();
+}
+
+async function saveMachine() {
+  const name = printVal("machineName");
+  if (!name) return showToast("Printer name is required", true);
+  const editId = printVal("machineEditId");
+  const original = machineEditOriginal || {};
+  const payload = {
+    name,
+    firmware: printVal("machineFirmware"),
+    kinematics: printVal("machineKinematics"),
+    nozzle_mm: printNum("machineNozzle") || 0.4,
+    bed_x_mm: printNum("machineBedX"),
+    bed_y_mm: printNum("machineBedY"),
+    bed_z_mm: printNum("machineBedZ"),
+    filament_mm: Number(original.filament_mm) > 0 ? Number(original.filament_mm) : 1.75,
+    config_path: original.config_path || "",
+    slicebear_id: original.slicebear_id || "",
+    notes: original.notes || ""
+  };
+  if (editId) payload.id = Number(editId);
+  try {
+    await api("/api/printing/machines", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload)
+    });
+    const edited = !!editId;
+    resetMachineForm();
+    await loadPrinting();
+    showToast(edited ? "Printer updated" : "Printer added");
+  } catch (err) {
+    showToast(err.message, true);
+  }
+}
+
+async function deleteMachine(id) {
+  if (!confirm("Delete this printer?")) return;
+  try {
+    await api(`/api/printing/machines/${id}`, { method: "DELETE" });
+    await loadPrinting();
+    showToast("Printer deleted");
+  } catch (err) {
+    showToast(err.message, true);
+  }
+}
+
+async function addJob() {
+  const title = printVal("jobTitle");
+  if (!title) return showToast("Print title is required", true);
+  const machineValue = printVal("jobMachine");
+  const spoolValue = printVal("jobSpool");
+  const partRaw = printVal("jobPartSku");
+  let partSku = "";
+  if (partRaw) {
+    const match = (state.parts || []).find(part => String(part.sku).toLowerCase() === partRaw.toLowerCase());
+    if (!match) return showToast("Choose an existing BenchBear part", true);
+    partSku = match.sku;
+  }
+  try {
+    await api("/api/printing/jobs", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        title,
+        kind: printVal("jobKind"),
+        status: printVal("jobStatus"),
+        file_path: printVal("jobFile"),
+        machine_id: machineValue ? Number(machineValue) : null,
+        spool_id: spoolValue ? Number(spoolValue) : null,
+        part_sku: partSku,
+        grams_used: printNum("jobGrams"),
+        minutes: printNum("jobMinutes")
+      })
+    });
+    ["jobTitle", "jobFile", "jobPartSku", "jobGrams", "jobMinutes"].forEach(id => { document.getElementById(id).value = ""; });
+    await loadPrinting();
+    showToast("Print item added");
+  } catch (err) {
+    showToast(err.message, true);
+  }
+}
+
+async function setJobStatus(id, status) {
+  try {
+    await api(`/api/printing/jobs/${id}/status`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ status })
+    });
+    await loadPrinting();
+    showToast(`Print marked ${status}`);
+  } catch (err) {
+    showToast(err.message, true);
+  }
+}
+
+async function deleteJob(id) {
+  if (!confirm("Delete this print item?")) return;
+  try {
+    await api(`/api/printing/jobs/${id}`, { method: "DELETE" });
+    await loadPrinting();
+    showToast("Print item deleted");
+  } catch (err) {
+    showToast(err.message, true);
+  }
+}
+
+const SYNC_FIELD_LABELS = {
+  name: "Name",
+  material: "Material",
+  color_name: "Color name",
+  color_hex: "Color",
+  full_g: "Full weight",
+  remaining_g: "Remaining",
+  link: "Link",
+  notes: "Notes",
+  kinematics: "Kinematics",
+  firmware: "Firmware",
+  nozzle_mm: "Nozzle",
+  filament_mm: "Filament",
+  bed_x_mm: "Bed X",
+  bed_y_mm: "Bed Y",
+  bed_z_mm: "Bed Z"
+};
+
+function syncFieldValue(field, value) {
+  if (field.endsWith("_g")) return printGrams(value);
+  if (field.endsWith("_mm")) return `${Number(value) || 0} mm`;
+  return value === null || value === undefined || value === "" ? "-" : String(value);
+}
+
+let syncConflictResolve = null;
+
+function resolveSyncConflict(choice) {
+  const resolve = syncConflictResolve;
+  syncConflictResolve = null;
+  const dialog = document.getElementById("syncConflictDialog");
+  if (dialog && dialog.open) {
+    dialog.close(choice === "local" || choice === "remote" ? choice : "");
+  }
+  if (resolve) resolve(choice);
+}
+
+function askSyncConflict(conflict) {
+  return new Promise(resolve => {
+    const dialog = document.getElementById("syncConflictDialog");
+    const body = document.getElementById("syncConflictBody");
+    if (!dialog || !body) return resolve("");
+    const kind = conflict.kind === "machine" ? "Printer" : "Spool";
+    const deleted = conflict.local === null || conflict.local === undefined;
+    const rows = (conflict.fields || []).map(field => {
+      const label = SYNC_FIELD_LABELS[field] || field;
+      const local = deleted
+        ? "Deleted in BenchBear"
+        : syncFieldValue(field, conflict.local && conflict.local[field]);
+      const remote = syncFieldValue(field, conflict.remote && conflict.remote[field]);
+      return `<tr><td>${esc(label)}</td><td>${esc(local)}</td><td>${esc(remote)}</td></tr>`;
+    }).join("");
+    const intro = deleted
+      ? `was deleted in BenchBear. SliceBear still has it.`
+      : `changed in both apps.`;
+    const hint = deleted
+      ? `<p>Keep BenchBear keeps it deleted. Use SliceBear adds it back.</p>`
+      : "";
+    body.innerHTML = `<p style="margin-top:0"><strong>${esc(kind)} "${esc(conflict.name)}"</strong> ${esc(intro)}</p>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Field</th><th>BenchBear</th><th>SliceBear</th></tr></thead>
+        <tbody>${rows || `<tr><td colspan="3">The values differ.</td></tr>`}</tbody>
+      </table></div>${hint}`;
+    syncConflictResolve = resolve;
+    dialog.oncancel = event => {
+      event.preventDefault();
+      resolveSyncConflict("");
+    };
+    dialog.returnValue = "";
+    dialog.showModal();
+  });
+}
+
+let printingSyncBusy = false;
+
+async function syncPrintingFromSliceBear() {
+  if (printingSyncBusy) return;
+  printingSyncBusy = true;
+  try {
+    const result = await api("/api/printing/slicebear/sync", { method: "POST" });
+    const choices = [];
+    let skipped = 0;
+    for (const conflict of (result.conflicts || [])) {
+      const choice = await askSyncConflict(conflict);
+      if (choice === "local" || choice === "remote") {
+        choices.push({ kind: conflict.kind, key: conflict.key, choice });
+      } else {
+        skipped++;
+      }
+    }
+    let final = result;
+    if (choices.length) {
+      final = await api("/api/printing/slicebear/resolve", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ choices })
+      });
+    }
+    await loadPrinting();
+    const applied = (result.spools || 0) + (result.machines || 0) +
+      (final === result ? 0 : (final.spools || 0) + (final.machines || 0));
+    const kept = (result.kept_spools || 0) + (result.kept_machines || 0) +
+      (final === result ? 0 : (final.kept_spools || 0) + (final.kept_machines || 0));
+    const stayDeleted = (result.stay_deleted || 0) +
+      (final === result ? 0 : (final.stay_deleted || 0));
+    let message = "SliceBear sync finished";
+    if (applied) message += `. Updated ${applied} record${applied === 1 ? "" : "s"}`;
+    if (kept) message += `. Kept ${kept} local change${kept === 1 ? "" : "s"}`;
+    if (stayDeleted) message += `. Kept the delete for ${stayDeleted} record${stayDeleted === 1 ? "" : "s"}`;
+    if (choices.length) message += `. Saved ${choices.length} choice${choices.length === 1 ? "" : "s"}`;
+    if (skipped) message += `. ${skipped} conflict${skipped === 1 ? "" : "s"} left for the next sync`;
+    showToast(message);
+  } catch (err) {
+    showToast(err.message, true);
+  } finally {
+    printingSyncBusy = false;
+  }
+}
+
+async function pushPrintingToSliceBear() {
+  try {
+    const result = await api("/api/printing/slicebear/push", { method: "POST" });
+    showToast(`Merged the spool list into ${result.path}. Spools kept deleted in BenchBear were removed. Spools that exist only in SliceBear were kept.`);
+  } catch (err) {
+    showToast(err.message, true);
   }
 }
 

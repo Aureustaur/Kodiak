@@ -152,6 +152,59 @@ impl Database {
                 UNIQUE(bom_id, sku)
             );
 
+            CREATE TABLE IF NOT EXISTS print_machines (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL,
+                kinematics TEXT NOT NULL DEFAULT '',
+                firmware TEXT NOT NULL DEFAULT '',
+                nozzle_mm REAL NOT NULL DEFAULT 0.4,
+                filament_mm REAL NOT NULL DEFAULT 1.75,
+                bed_x_mm REAL NOT NULL DEFAULT 0,
+                bed_y_mm REAL NOT NULL DEFAULT 0,
+                bed_z_mm REAL NOT NULL DEFAULT 0,
+                config_path TEXT NOT NULL DEFAULT '',
+                slicebear_id TEXT NOT NULL DEFAULT '',
+                notes TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS filament_spools (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL,
+                material TEXT NOT NULL DEFAULT '',
+                color_name TEXT NOT NULL DEFAULT '',
+                color_hex TEXT NOT NULL DEFAULT '#C9CDD4',
+                brand TEXT NOT NULL DEFAULT '',
+                diameter_mm REAL NOT NULL DEFAULT 1.75,
+                full_g REAL NOT NULL DEFAULT 1000,
+                remaining_g REAL NOT NULL DEFAULT 1000,
+                price REAL NOT NULL DEFAULT 0,
+                location TEXT NOT NULL DEFAULT '',
+                link TEXT NOT NULL DEFAULT '',
+                notes TEXT NOT NULL DEFAULT '',
+                slicebear_id TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS print_jobs (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                title TEXT NOT NULL,
+                kind TEXT NOT NULL DEFAULT 'stl',
+                status TEXT NOT NULL DEFAULT 'queued',
+                file_path TEXT NOT NULL DEFAULT '',
+                machine_id INTEGER REFERENCES print_machines(id) ON DELETE SET NULL,
+                spool_id INTEGER REFERENCES filament_spools(id) ON DELETE SET NULL,
+                part_sku TEXT NOT NULL DEFAULT '',
+                grams_used REAL NOT NULL DEFAULT 0,
+                minutes INTEGER NOT NULL DEFAULT 0,
+                notes TEXT NOT NULL DEFAULT '',
+                deducted INTEGER NOT NULL DEFAULT 0,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            );
+
             CREATE TABLE IF NOT EXISTS app_meta (
                 key TEXT PRIMARY KEY,
                 value TEXT NOT NULL
@@ -162,6 +215,9 @@ impl Database {
             CREATE INDEX IF NOT EXISTS idx_parts_supplier ON parts(primary_supplier_id);
             CREATE INDEX IF NOT EXISTS idx_parts_mpn ON parts(mpn);
             CREATE INDEX IF NOT EXISTS idx_movements_part ON stock_movements(part_id, created_at DESC);
+            CREATE INDEX IF NOT EXISTS idx_filament_slicebear ON filament_spools(slicebear_id);
+            CREATE INDEX IF NOT EXISTS idx_machines_slicebear ON print_machines(slicebear_id);
+            CREATE INDEX IF NOT EXISTS idx_print_jobs_status ON print_jobs(status, updated_at DESC);
             "#,
         )?;
         migrate_parts_image_columns(&conn)?;
@@ -2192,6 +2248,498 @@ fn upsert_part_supplier_inner(
     Ok(())
 }
 
+impl Database {
+    pub fn list_filament_spools(&self) -> Result<Vec<FilamentSpool>> {
+        let conn = self.conn.lock().unwrap();
+        let mut stmt = conn.prepare(
+            "SELECT id, name, material, color_name, color_hex, brand, diameter_mm, full_g,
+                    remaining_g, price, location, link, notes, slicebear_id, created_at, updated_at
+             FROM filament_spools
+             ORDER BY LOWER(material) ASC, LOWER(name) ASC, id ASC",
+        )?;
+        let rows = stmt.query_map([], map_filament_spool)?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row?);
+        }
+        Ok(out)
+    }
+
+    pub fn get_filament_spool(&self, id: i64) -> Result<Option<FilamentSpool>> {
+        let conn = self.conn.lock().unwrap();
+        conn.query_row(
+            "SELECT id, name, material, color_name, color_hex, brand, diameter_mm, full_g,
+                    remaining_g, price, location, link, notes, slicebear_id, created_at, updated_at
+             FROM filament_spools WHERE id = ?1",
+            params![id],
+            map_filament_spool,
+        )
+        .optional()
+        .map_err(Into::into)
+    }
+
+    pub fn upsert_filament_spool(&self, req: &UpsertFilamentSpool) -> Result<FilamentSpool> {
+        let name = req.name.trim();
+        if name.is_empty() {
+            return Err(anyhow!("Filament spool name cannot be empty"));
+        }
+        let full_g = if req.full_g.is_finite() && req.full_g >= 1.0 {
+            req.full_g
+        } else {
+            1000.0
+        };
+        let remaining_g = if req.remaining_g.is_finite() {
+            req.remaining_g.clamp(0.0, full_g)
+        } else {
+            full_g
+        };
+        let diameter_mm = if req.diameter_mm.is_finite() && req.diameter_mm > 0.0 {
+            req.diameter_mm
+        } else {
+            1.75
+        };
+        let material = req.material.trim().to_lowercase();
+        let color_hex = normalize_hex_color(&req.color_hex);
+        let slicebear_id = req.slicebear_id.trim();
+        let price = if req.price.is_finite() && req.price > 0.0 {
+            req.price
+        } else {
+            0.0
+        };
+        let now = now_iso();
+        let conn = self.conn.lock().unwrap();
+        let existing: Option<i64> = if let Some(id) = req.id {
+            conn.query_row(
+                "SELECT id FROM filament_spools WHERE id = ?1",
+                params![id],
+                |row| row.get(0),
+            )
+            .optional()?
+        } else if !slicebear_id.is_empty() {
+            conn.query_row(
+                "SELECT id FROM filament_spools WHERE slicebear_id = ?1",
+                params![slicebear_id],
+                |row| row.get(0),
+            )
+            .optional()?
+        } else {
+            None
+        };
+        let id = if let Some(id) = existing {
+            conn.execute(
+                "UPDATE filament_spools SET name = ?1, material = ?2, color_name = ?3,
+                    color_hex = ?4, brand = ?5, diameter_mm = ?6, full_g = ?7, remaining_g = ?8,
+                    price = ?9, location = ?10, link = ?11, notes = ?12, slicebear_id = ?13,
+                    updated_at = ?14
+                 WHERE id = ?15",
+                params![
+                    name,
+                    material,
+                    req.color_name.trim(),
+                    color_hex,
+                    req.brand.trim(),
+                    diameter_mm,
+                    full_g,
+                    remaining_g,
+                    price,
+                    req.location.trim(),
+                    req.link.trim(),
+                    req.notes.trim(),
+                    slicebear_id,
+                    now,
+                    id
+                ],
+            )?;
+            id
+        } else {
+            conn.execute(
+                "INSERT INTO filament_spools (name, material, color_name, color_hex, brand,
+                    diameter_mm, full_g, remaining_g, price, location, link, notes, slicebear_id,
+                    created_at, updated_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?14)",
+                params![
+                    name,
+                    material,
+                    req.color_name.trim(),
+                    color_hex,
+                    req.brand.trim(),
+                    diameter_mm,
+                    full_g,
+                    remaining_g,
+                    price,
+                    req.location.trim(),
+                    req.link.trim(),
+                    req.notes.trim(),
+                    slicebear_id,
+                    now
+                ],
+            )?;
+            conn.last_insert_rowid()
+        };
+        drop(conn);
+        self.append_audit(
+            "upsert_filament_spool",
+            serde_json::json!({"id": id, "name": name}),
+        );
+        self.get_filament_spool(id)?
+            .ok_or_else(|| anyhow!("Filament spool {} not found after save", id))
+    }
+
+    pub fn delete_filament_spool(&self, id: i64) -> Result<bool> {
+        let conn = self.conn.lock().unwrap();
+        let affected = conn.execute("DELETE FROM filament_spools WHERE id = ?1", params![id])?;
+        drop(conn);
+        if affected > 0 {
+            self.append_audit("delete_filament_spool", serde_json::json!({"id": id}));
+        }
+        Ok(affected > 0)
+    }
+
+    pub fn use_filament(&self, id: i64, grams: f64) -> Result<FilamentSpool> {
+        let grams = if grams.is_finite() {
+            grams.max(0.0)
+        } else {
+            0.0
+        };
+        let conn = self.conn.lock().unwrap();
+        let remaining: Option<f64> = conn
+            .query_row(
+                "SELECT remaining_g FROM filament_spools WHERE id = ?1",
+                params![id],
+                |row| row.get(0),
+            )
+            .optional()?;
+        let Some(remaining) = remaining else {
+            return Err(anyhow!("Filament spool {} not found", id));
+        };
+        let left = (remaining - grams).max(0.0);
+        conn.execute(
+            "UPDATE filament_spools SET remaining_g = ?1, updated_at = ?2 WHERE id = ?3",
+            params![left, now_iso(), id],
+        )?;
+        drop(conn);
+        self.append_audit(
+            "use_filament",
+            serde_json::json!({"id": id, "used_g": grams, "left_g": left}),
+        );
+        self.get_filament_spool(id)?
+            .ok_or_else(|| anyhow!("Filament spool {} not found after use", id))
+    }
+
+    pub fn refill_filament(&self, id: i64, grams: f64) -> Result<FilamentSpool> {
+        let grams = if grams.is_finite() {
+            grams.max(0.0)
+        } else {
+            0.0
+        };
+        let conn = self.conn.lock().unwrap();
+        let row: Option<(f64, f64)> = conn
+            .query_row(
+                "SELECT remaining_g, full_g FROM filament_spools WHERE id = ?1",
+                params![id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?;
+        let Some((remaining, full)) = row else {
+            return Err(anyhow!("Filament spool {} not found", id));
+        };
+        let left = (remaining + grams).clamp(0.0, full);
+        conn.execute(
+            "UPDATE filament_spools SET remaining_g = ?1, updated_at = ?2 WHERE id = ?3",
+            params![left, now_iso(), id],
+        )?;
+        drop(conn);
+        self.append_audit(
+            "refill_filament",
+            serde_json::json!({"id": id, "added_g": grams, "left_g": left}),
+        );
+        self.get_filament_spool(id)?
+            .ok_or_else(|| anyhow!("Filament spool {} not found after refill", id))
+    }
+
+    pub fn list_print_machines(&self) -> Result<Vec<PrintMachine>> {
+        let conn = self.conn.lock().unwrap();
+        let mut stmt = conn.prepare(
+            "SELECT id, name, kinematics, firmware, nozzle_mm, filament_mm, bed_x_mm, bed_y_mm,
+                    bed_z_mm, config_path, slicebear_id, notes, created_at, updated_at
+             FROM print_machines ORDER BY LOWER(name) ASC, id ASC",
+        )?;
+        let rows = stmt.query_map([], map_print_machine)?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row?);
+        }
+        Ok(out)
+    }
+
+    pub fn upsert_print_machine(&self, req: &UpsertPrintMachine) -> Result<PrintMachine> {
+        let name = req.name.trim();
+        if name.is_empty() {
+            return Err(anyhow!("Printer name cannot be empty"));
+        }
+        let nozzle_mm = if req.nozzle_mm > 0.0 {
+            req.nozzle_mm
+        } else {
+            0.4
+        };
+        let filament_mm = if req.filament_mm > 0.0 {
+            req.filament_mm
+        } else {
+            1.75
+        };
+        let slicebear_id = req.slicebear_id.trim();
+        let config_path = req.config_path.trim();
+        let now = now_iso();
+        let conn = self.conn.lock().unwrap();
+        let existing: Option<i64> = if let Some(id) = req.id {
+            conn.query_row(
+                "SELECT id FROM print_machines WHERE id = ?1",
+                params![id],
+                |row| row.get(0),
+            )
+            .optional()?
+        } else if !slicebear_id.is_empty() {
+            conn.query_row(
+                "SELECT id FROM print_machines WHERE slicebear_id = ?1",
+                params![slicebear_id],
+                |row| row.get(0),
+            )
+            .optional()?
+        } else if !config_path.is_empty() {
+            conn.query_row(
+                "SELECT id FROM print_machines WHERE config_path = ?1",
+                params![config_path],
+                |row| row.get(0),
+            )
+            .optional()?
+        } else {
+            None
+        };
+        let id = if let Some(id) = existing {
+            conn.execute(
+                "UPDATE print_machines SET name = ?1, kinematics = ?2, firmware = ?3,
+                    nozzle_mm = ?4, filament_mm = ?5, bed_x_mm = ?6, bed_y_mm = ?7,
+                    bed_z_mm = ?8, config_path = ?9, slicebear_id = ?10, notes = ?11,
+                    updated_at = ?12
+                 WHERE id = ?13",
+                params![
+                    name,
+                    req.kinematics.trim(),
+                    req.firmware.trim(),
+                    nozzle_mm,
+                    filament_mm,
+                    req.bed_x_mm.max(0.0),
+                    req.bed_y_mm.max(0.0),
+                    req.bed_z_mm.max(0.0),
+                    config_path,
+                    slicebear_id,
+                    req.notes.trim(),
+                    now,
+                    id
+                ],
+            )?;
+            id
+        } else {
+            conn.execute(
+                "INSERT INTO print_machines (name, kinematics, firmware, nozzle_mm, filament_mm,
+                    bed_x_mm, bed_y_mm, bed_z_mm, config_path, slicebear_id, notes,
+                    created_at, updated_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?12)",
+                params![
+                    name,
+                    req.kinematics.trim(),
+                    req.firmware.trim(),
+                    nozzle_mm,
+                    filament_mm,
+                    req.bed_x_mm.max(0.0),
+                    req.bed_y_mm.max(0.0),
+                    req.bed_z_mm.max(0.0),
+                    config_path,
+                    slicebear_id,
+                    req.notes.trim(),
+                    now
+                ],
+            )?;
+            conn.last_insert_rowid()
+        };
+        drop(conn);
+        self.append_audit(
+            "upsert_print_machine",
+            serde_json::json!({"id": id, "name": name}),
+        );
+        let conn = self.conn.lock().unwrap();
+        conn.query_row(
+            "SELECT id, name, kinematics, firmware, nozzle_mm, filament_mm, bed_x_mm, bed_y_mm,
+                    bed_z_mm, config_path, slicebear_id, notes, created_at, updated_at
+             FROM print_machines WHERE id = ?1",
+            params![id],
+            map_print_machine,
+        )
+        .map_err(Into::into)
+    }
+
+    pub fn delete_print_machine(&self, id: i64) -> Result<bool> {
+        let conn = self.conn.lock().unwrap();
+        let affected = conn.execute("DELETE FROM print_machines WHERE id = ?1", params![id])?;
+        Ok(affected > 0)
+    }
+
+    pub fn list_print_jobs(&self) -> Result<Vec<PrintJob>> {
+        let conn = self.conn.lock().unwrap();
+        let mut stmt = conn.prepare(PRINT_JOB_SELECT)?;
+        let rows = stmt.query_map([], map_print_job)?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row?);
+        }
+        Ok(out)
+    }
+
+    pub fn get_print_job(&self, id: i64) -> Result<Option<PrintJob>> {
+        let conn = self.conn.lock().unwrap();
+        conn.query_row(
+            &format!("{} WHERE j.id = ?1", PRINT_JOB_SELECT.trim_end()),
+            params![id],
+            map_print_job,
+        )
+        .optional()
+        .map_err(Into::into)
+    }
+
+    pub fn upsert_print_job(&self, req: &UpsertPrintJob) -> Result<PrintJob> {
+        let title = req.title.trim();
+        if title.is_empty() {
+            return Err(anyhow!("Print title cannot be empty"));
+        }
+        let kind = normalize_print_kind(&req.kind);
+        let status = normalize_print_status(&req.status);
+        let grams = if req.grams_used.is_finite() {
+            req.grams_used.max(0.0)
+        } else {
+            0.0
+        };
+        let now = now_iso();
+        let mut part_sku = req.part_sku.trim().to_string();
+        let conn = self.conn.lock().unwrap();
+        if !part_sku.is_empty() {
+            let found: Option<String> = conn
+                .query_row(
+                    "SELECT sku FROM parts WHERE LOWER(sku) = LOWER(?1)",
+                    params![part_sku],
+                    |row| row.get(0),
+                )
+                .optional()?;
+            match found {
+                Some(sku) => part_sku = sku,
+                None => return Err(anyhow!("Part SKU not found: {}", part_sku)),
+            }
+        }
+        let id = if let Some(id) = req.id {
+            let affected = conn.execute(
+                "UPDATE print_jobs SET title = ?1, kind = ?2, status = ?3, file_path = ?4,
+                    machine_id = ?5, spool_id = ?6, part_sku = ?7, grams_used = ?8,
+                    minutes = ?9, notes = ?10, updated_at = ?11
+                 WHERE id = ?12",
+                params![
+                    title,
+                    kind,
+                    status,
+                    req.file_path.trim(),
+                    req.machine_id,
+                    req.spool_id,
+                    part_sku,
+                    grams,
+                    req.minutes.max(0),
+                    req.notes.trim(),
+                    now,
+                    id
+                ],
+            )?;
+            if affected == 0 {
+                return Err(anyhow!("Print job {} not found", id));
+            }
+            id
+        } else {
+            conn.execute(
+                "INSERT INTO print_jobs (title, kind, status, file_path, machine_id, spool_id,
+                    part_sku, grams_used, minutes, notes, created_at, updated_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?11)",
+                params![
+                    title,
+                    kind,
+                    status,
+                    req.file_path.trim(),
+                    req.machine_id,
+                    req.spool_id,
+                    part_sku,
+                    grams,
+                    req.minutes.max(0),
+                    req.notes.trim(),
+                    now
+                ],
+            )?;
+            conn.last_insert_rowid()
+        };
+        drop(conn);
+        self.append_audit(
+            "upsert_print_job",
+            serde_json::json!({"id": id, "title": title}),
+        );
+        self.get_print_job(id)?
+            .ok_or_else(|| anyhow!("Print job {} not found after save", id))
+    }
+
+    pub fn set_print_job_status(&self, id: i64, status: &str) -> Result<PrintJob> {
+        let status = normalize_print_status(status);
+        let conn = self.conn.lock().unwrap();
+        let affected = conn.execute(
+            "UPDATE print_jobs SET status = ?1, updated_at = ?2 WHERE id = ?3",
+            params![status, now_iso(), id],
+        )?;
+        if affected == 0 {
+            return Err(anyhow!("Print job {} not found", id));
+        }
+        drop(conn);
+        self.get_print_job(id)?
+            .ok_or_else(|| anyhow!("Print job {} not found after status change", id))
+    }
+
+    /// Deduct the job's filament once, when the job is done.
+    pub fn apply_print_job_stock(&self, id: i64) -> Result<Option<FilamentSpool>> {
+        let conn = self.conn.lock().unwrap();
+        let row: Option<(String, Option<i64>, f64, i64)> = conn
+            .query_row(
+                "SELECT status, spool_id, grams_used, deducted FROM print_jobs WHERE id = ?1",
+                params![id],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+            )
+            .optional()?;
+        drop(conn);
+        let Some((status, spool_id, grams, deducted)) = row else {
+            return Ok(None);
+        };
+        if status != "done" || deducted != 0 || grams <= 0.0 {
+            return Ok(None);
+        }
+        let Some(spool_id) = spool_id else {
+            return Ok(None);
+        };
+        let spool = self.use_filament(spool_id, grams)?;
+        let conn = self.conn.lock().unwrap();
+        conn.execute(
+            "UPDATE print_jobs SET deducted = 1, updated_at = ?1 WHERE id = ?2",
+            params![now_iso(), id],
+        )?;
+        Ok(Some(spool))
+    }
+
+    pub fn delete_print_job(&self, id: i64) -> Result<bool> {
+        let conn = self.conn.lock().unwrap();
+        let affected = conn.execute("DELETE FROM print_jobs WHERE id = ?1", params![id])?;
+        Ok(affected > 0)
+    }
+}
+
 fn map_location_with_stats(r: &rusqlite::Row<'_>) -> rusqlite::Result<LocationWithStats> {
     Ok(LocationWithStats {
         location: Location {
@@ -2228,6 +2776,86 @@ fn map_supplier_with_stats(r: &rusqlite::Row<'_>) -> rusqlite::Result<SupplierWi
         },
         part_count: r.get(10)?,
         total_value: round2(r.get::<_, f64>(11)?),
+    })
+}
+
+const PRINT_JOB_SELECT: &str = "SELECT j.id, j.title, j.kind, j.status, j.file_path,
+        j.machine_id, COALESCE(m.name, ''), j.spool_id, COALESCE(s.name, ''),
+        j.part_sku, j.grams_used, j.minutes, j.notes, j.deducted, j.created_at, j.updated_at,
+        COALESCE(p.name, ''), COALESCE(NULLIF(p.projects_tags, '-'), '')
+     FROM print_jobs j
+     LEFT JOIN print_machines m ON m.id = j.machine_id
+     LEFT JOIN filament_spools s ON s.id = j.spool_id
+     LEFT JOIN parts p ON p.sku = j.part_sku\n";
+
+fn map_filament_spool(r: &rusqlite::Row<'_>) -> rusqlite::Result<FilamentSpool> {
+    let full_g: f64 = r.get(7)?;
+    let remaining_g: f64 = r.get(8)?;
+    let percent_left = if full_g > 0.0 {
+        (remaining_g / full_g * 100.0).clamp(0.0, 100.0)
+    } else {
+        0.0
+    };
+    Ok(FilamentSpool {
+        id: r.get(0)?,
+        name: r.get(1)?,
+        material: r.get(2)?,
+        color_name: r.get(3)?,
+        color_hex: r.get(4)?,
+        brand: r.get(5)?,
+        diameter_mm: r.get(6)?,
+        full_g,
+        remaining_g,
+        percent_left: round2(percent_left),
+        price: round2(r.get(9)?),
+        location: r.get(10)?,
+        link: r.get(11)?,
+        notes: r.get(12)?,
+        slicebear_id: r.get(13)?,
+        created_at: r.get(14)?,
+        updated_at: r.get(15)?,
+    })
+}
+
+fn map_print_machine(r: &rusqlite::Row<'_>) -> rusqlite::Result<PrintMachine> {
+    Ok(PrintMachine {
+        id: r.get(0)?,
+        name: r.get(1)?,
+        kinematics: r.get(2)?,
+        firmware: r.get(3)?,
+        nozzle_mm: r.get(4)?,
+        filament_mm: r.get(5)?,
+        bed_x_mm: r.get(6)?,
+        bed_y_mm: r.get(7)?,
+        bed_z_mm: r.get(8)?,
+        config_path: r.get(9)?,
+        slicebear_id: r.get(10)?,
+        notes: r.get(11)?,
+        created_at: r.get(12)?,
+        updated_at: r.get(13)?,
+    })
+}
+
+fn map_print_job(r: &rusqlite::Row<'_>) -> rusqlite::Result<PrintJob> {
+    Ok(PrintJob {
+        id: r.get(0)?,
+        title: r.get(1)?,
+        kind: r.get(2)?,
+        status: r.get(3)?,
+        file_path: r.get(4)?,
+        machine_id: r.get(5)?,
+        machine_name: r.get(6)?,
+        spool_id: r.get(7)?,
+        spool_name: r.get(8)?,
+        part_sku: r.get(9)?,
+        part_name: r.get(16)?,
+        part_projects: r.get(17)?,
+        grams_used: round2(r.get(10)?),
+        minutes: r.get(11)?,
+        notes: r.get(12)?,
+        stock_deducted: r.get::<_, i64>(13)? != 0,
+        created_at: r.get(14)?,
+        updated_at: r.get(15)?,
     })
 }
 
@@ -2494,6 +3122,36 @@ pub fn round2(v: f64) -> f64 {
     (v * 100.0).round() / 100.0
 }
 
+fn normalize_hex_color(raw: &str) -> String {
+    let text = raw.trim().trim_start_matches('#');
+    let expanded = match text.len() {
+        3 => text.chars().flat_map(|c| [c, c]).collect::<String>(),
+        6 => text.to_string(),
+        _ => return "#C9CDD4".to_string(),
+    };
+    if !expanded.chars().all(|c| c.is_ascii_hexdigit()) {
+        return "#C9CDD4".to_string();
+    }
+    format!("#{}", expanded.to_ascii_uppercase())
+}
+
+fn normalize_print_kind(raw: &str) -> &'static str {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "gcode" | "g-code" => "gcode",
+        "project" | "3mf" | "obj" => "project",
+        _ => "stl",
+    }
+}
+
+fn normalize_print_status(raw: &str) -> &'static str {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "printing" | "active" | "running" => "printing",
+        "done" | "complete" | "completed" | "finished" => "done",
+        "failed" | "error" => "failed",
+        _ => "queued",
+    }
+}
+
 fn now_iso() -> String {
     Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
 }
@@ -2690,6 +3348,109 @@ mod tests {
         assert_eq!(
             db.get_part("HDW-010").unwrap().unwrap().category,
             "computers"
+        );
+    }
+
+    fn test_spool(
+        name: &str,
+        full_g: f64,
+        remaining_g: f64,
+        slicebear_id: &str,
+    ) -> UpsertFilamentSpool {
+        UpsertFilamentSpool {
+            id: None,
+            name: name.to_string(),
+            material: "pla".to_string(),
+            color_name: "Black".to_string(),
+            color_hex: "#1A1A1A".to_string(),
+            brand: String::new(),
+            diameter_mm: 1.75,
+            full_g,
+            remaining_g,
+            price: 0.0,
+            location: String::new(),
+            link: String::new(),
+            notes: String::new(),
+            slicebear_id: slicebear_id.to_string(),
+        }
+    }
+
+    fn test_job(title: &str, status: &str, spool_id: i64, grams: f64) -> UpsertPrintJob {
+        UpsertPrintJob {
+            id: None,
+            title: title.to_string(),
+            kind: "gcode".to_string(),
+            status: status.to_string(),
+            file_path: String::new(),
+            machine_id: None,
+            spool_id: Some(spool_id),
+            part_sku: String::new(),
+            grams_used: grams,
+            minutes: 0,
+            notes: String::new(),
+        }
+    }
+
+    #[test]
+    fn spool_remaining_clamps_and_refill_stops_at_full() {
+        let db = Database::open_in_memory().unwrap();
+        let spool = db
+            .upsert_filament_spool(&test_spool("PLA Black", 1000.0, 1200.0, ""))
+            .unwrap();
+        assert_eq!(spool.full_g, 1000.0);
+        assert_eq!(
+            spool.remaining_g, 1000.0,
+            "remaining cannot exceed full weight"
+        );
+
+        let used = db.use_filament(spool.id, 300.0).unwrap();
+        assert_eq!(used.remaining_g, 700.0);
+
+        let refilled = db.refill_filament(spool.id, 900.0).unwrap();
+        assert_eq!(refilled.remaining_g, 1000.0, "refill stops at full weight");
+
+        let empty = db.use_filament(spool.id, 5000.0).unwrap();
+        assert_eq!(empty.remaining_g, 0.0, "use stops at zero");
+
+        let still_empty = db.refill_filament(spool.id, 0.0).unwrap();
+        assert_eq!(still_empty.remaining_g, 0.0);
+    }
+
+    #[test]
+    fn done_job_deducts_filament_once() {
+        let db = Database::open_in_memory().unwrap();
+        let spool = db
+            .upsert_filament_spool(&test_spool("PLA Black", 1000.0, 1000.0, ""))
+            .unwrap();
+        let job = db
+            .upsert_print_job(&test_job("Bench bracket", "printing", spool.id, 125.0))
+            .unwrap();
+
+        assert!(db.apply_print_job_stock(job.id).unwrap().is_none());
+        assert_eq!(
+            db.get_filament_spool(spool.id)
+                .unwrap()
+                .unwrap()
+                .remaining_g,
+            1000.0
+        );
+
+        db.set_print_job_status(job.id, "done").unwrap();
+        let deducted = db
+            .apply_print_job_stock(job.id)
+            .unwrap()
+            .expect("the first done pass deducts filament");
+        assert_eq!(deducted.remaining_g, 875.0);
+        assert!(db.get_print_job(job.id).unwrap().unwrap().stock_deducted);
+
+        assert!(db.apply_print_job_stock(job.id).unwrap().is_none());
+        assert_eq!(
+            db.get_filament_spool(spool.id)
+                .unwrap()
+                .unwrap()
+                .remaining_g,
+            875.0,
+            "a second done pass must not deduct again"
         );
     }
 }

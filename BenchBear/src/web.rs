@@ -20,6 +20,7 @@ use crate::config::AppConfig;
 use crate::db::Database;
 use crate::export;
 use crate::models::*;
+use crate::printing;
 use crate::scrape;
 use crate::ui;
 use crate::update;
@@ -95,6 +96,31 @@ pub async fn run_server(host: String, port: u16, cfg: AppConfig, db: Arc<Databas
         )
         .route("/api/boms", get(list_boms_handler).post(upsert_bom_handler))
         .route("/api/boms/:slug/deduct", post(deduct_bom_handler))
+        .route("/api/printing", get(printing_overview_handler))
+        .route("/api/printing/filament", post(upsert_filament_handler))
+        .route(
+            "/api/printing/filament/:id",
+            delete(delete_filament_handler),
+        )
+        .route("/api/printing/filament/:id/use", post(use_filament_handler))
+        .route(
+            "/api/printing/filament/:id/refill",
+            post(refill_filament_handler),
+        )
+        .route("/api/printing/machines", post(upsert_machine_handler))
+        .route("/api/printing/machines/:id", delete(delete_machine_handler))
+        .route("/api/printing/jobs", post(upsert_job_handler))
+        .route(
+            "/api/printing/jobs/:id",
+            put(update_job_handler).delete(delete_job_handler),
+        )
+        .route("/api/printing/jobs/:id/status", post(job_status_handler))
+        .route("/api/printing/slicebear/sync", post(sync_slicebear_handler))
+        .route(
+            "/api/printing/slicebear/resolve",
+            post(resolve_slicebear_handler),
+        )
+        .route("/api/printing/slicebear/push", post(push_slicebear_handler))
         .route("/api/valuation", get(valuation_handler))
         .route("/api/reorder", get(reorder_handler))
         .route("/api/movements", get(movements_handler))
@@ -648,6 +674,254 @@ async fn deduct_bom_handler(
         .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e.to_string()))?;
     let _ = export::sync_portable(&st.db, &st.cfg);
     Ok(Json(bom))
+}
+
+async fn printing_overview_handler(
+    State(st): State<AppState>,
+) -> ApiResult<Json<serde_json::Value>> {
+    let spools = st
+        .db
+        .list_filament_spools()
+        .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let machines = st
+        .db
+        .list_print_machines()
+        .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let jobs = st
+        .db
+        .list_print_jobs()
+        .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let spool_count = spools.len();
+    let machine_count = machines.len();
+    let job_count = jobs.len();
+    let low_filament = spools
+        .iter()
+        .filter(|spool| spool.percent_left < 20.0)
+        .count();
+    let grams_left: f64 = spools.iter().map(|spool| spool.remaining_g).sum();
+    let grams_full: f64 = spools.iter().map(|spool| spool.full_g).sum();
+    Ok(Json(serde_json::json!({
+        "spools": spools,
+        "machines": machines,
+        "jobs": jobs,
+        "summary": {
+            "spools": spool_count,
+            "machines": machine_count,
+            "jobs": job_count,
+            "low_filament": low_filament,
+            "grams_left": crate::db::round2(grams_left),
+            "grams_full": crate::db::round2(grams_full)
+        },
+        "slicebear": printing::detect(&st.cfg)
+    })))
+}
+
+async fn upsert_filament_handler(
+    State(st): State<AppState>,
+    Json(req): Json<UpsertFilamentSpool>,
+) -> ApiResult<Json<FilamentSpool>> {
+    let spool = st
+        .db
+        .upsert_filament_spool(&req)
+        .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e.to_string()))?;
+    Ok(Json(spool))
+}
+
+async fn delete_filament_handler(
+    State(st): State<AppState>,
+    AxumPath(id): AxumPath<i64>,
+) -> ApiResult<Json<serde_json::Value>> {
+    let deleted = st
+        .db
+        .delete_filament_spool(id)
+        .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    if !deleted {
+        return Err(err_resp(
+            StatusCode::NOT_FOUND,
+            format!("Filament spool not found: {}", id),
+        ));
+    }
+    Ok(Json(serde_json::json!({ "deleted": true })))
+}
+
+#[derive(Deserialize)]
+struct GramsReq {
+    grams: f64,
+}
+
+async fn use_filament_handler(
+    State(st): State<AppState>,
+    AxumPath(id): AxumPath<i64>,
+    Json(req): Json<GramsReq>,
+) -> ApiResult<Json<FilamentSpool>> {
+    let spool = st
+        .db
+        .use_filament(id, req.grams)
+        .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e.to_string()))?;
+    Ok(Json(spool))
+}
+
+async fn refill_filament_handler(
+    State(st): State<AppState>,
+    AxumPath(id): AxumPath<i64>,
+    Json(req): Json<GramsReq>,
+) -> ApiResult<Json<FilamentSpool>> {
+    let spool = st
+        .db
+        .refill_filament(id, req.grams)
+        .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e.to_string()))?;
+    Ok(Json(spool))
+}
+
+async fn upsert_machine_handler(
+    State(st): State<AppState>,
+    Json(req): Json<UpsertPrintMachine>,
+) -> ApiResult<Json<PrintMachine>> {
+    let machine = st
+        .db
+        .upsert_print_machine(&req)
+        .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e.to_string()))?;
+    Ok(Json(machine))
+}
+
+async fn delete_machine_handler(
+    State(st): State<AppState>,
+    AxumPath(id): AxumPath<i64>,
+) -> ApiResult<Json<serde_json::Value>> {
+    let deleted = st
+        .db
+        .delete_print_machine(id)
+        .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    if !deleted {
+        return Err(err_resp(
+            StatusCode::NOT_FOUND,
+            format!("Printer not found: {}", id),
+        ));
+    }
+    Ok(Json(serde_json::json!({ "deleted": true })))
+}
+
+async fn upsert_job_handler(
+    State(st): State<AppState>,
+    Json(req): Json<UpsertPrintJob>,
+) -> ApiResult<Json<PrintJob>> {
+    let job = st
+        .db
+        .upsert_print_job(&req)
+        .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e.to_string()))?;
+    let _ = st.db.apply_print_job_stock(job.id);
+    let job = st
+        .db
+        .get_print_job(job.id)
+        .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+        .ok_or_else(|| err_resp(StatusCode::NOT_FOUND, "Print job not found"))?;
+    Ok(Json(job))
+}
+
+async fn update_job_handler(
+    State(st): State<AppState>,
+    AxumPath(id): AxumPath<i64>,
+    Json(mut req): Json<UpsertPrintJob>,
+) -> ApiResult<Json<PrintJob>> {
+    req.id = Some(id);
+    let job = st
+        .db
+        .upsert_print_job(&req)
+        .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e.to_string()))?;
+    let _ = st.db.apply_print_job_stock(job.id);
+    let job = st
+        .db
+        .get_print_job(job.id)
+        .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+        .ok_or_else(|| err_resp(StatusCode::NOT_FOUND, "Print job not found"))?;
+    Ok(Json(job))
+}
+
+#[derive(Deserialize)]
+struct JobStatusReq {
+    status: String,
+}
+
+async fn job_status_handler(
+    State(st): State<AppState>,
+    AxumPath(id): AxumPath<i64>,
+    Json(req): Json<JobStatusReq>,
+) -> ApiResult<Json<PrintJob>> {
+    let job = st
+        .db
+        .set_print_job_status(id, &req.status)
+        .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e.to_string()))?;
+    let _ = st.db.apply_print_job_stock(job.id);
+    let job = st
+        .db
+        .get_print_job(job.id)
+        .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+        .ok_or_else(|| err_resp(StatusCode::NOT_FOUND, "Print job not found"))?;
+    Ok(Json(job))
+}
+
+async fn delete_job_handler(
+    State(st): State<AppState>,
+    AxumPath(id): AxumPath<i64>,
+) -> ApiResult<Json<serde_json::Value>> {
+    let deleted = st
+        .db
+        .delete_print_job(id)
+        .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    if !deleted {
+        return Err(err_resp(
+            StatusCode::NOT_FOUND,
+            format!("Print job not found: {}", id),
+        ));
+    }
+    Ok(Json(serde_json::json!({ "deleted": true })))
+}
+
+fn sync_response(report: printing::SyncReport, cfg: &AppConfig) -> serde_json::Value {
+    let printing::SyncReport {
+        spools,
+        machines,
+        kept_spools,
+        kept_machines,
+        stay_deleted,
+        conflicts,
+    } = report;
+    serde_json::json!({
+        "ok": true,
+        "spools": spools,
+        "machines": machines,
+        "kept_spools": kept_spools,
+        "kept_machines": kept_machines,
+        "stay_deleted": stay_deleted,
+        "conflicts": conflicts,
+        "status": printing::detect(cfg)
+    })
+}
+
+async fn sync_slicebear_handler(State(st): State<AppState>) -> ApiResult<Json<serde_json::Value>> {
+    let report = printing::sync_from_slicebear(&st.db, &st.cfg)
+        .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e.to_string()))?;
+    Ok(Json(sync_response(report, &st.cfg)))
+}
+
+#[derive(Deserialize)]
+struct SyncResolveReq {
+    choices: Vec<printing::SyncChoice>,
+}
+
+async fn resolve_slicebear_handler(
+    State(st): State<AppState>,
+    Json(req): Json<SyncResolveReq>,
+) -> ApiResult<Json<serde_json::Value>> {
+    let report = printing::resolve_slicebear_conflicts(&st.db, &st.cfg, &req.choices)
+        .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e.to_string()))?;
+    Ok(Json(sync_response(report, &st.cfg)))
+}
+
+async fn push_slicebear_handler(State(st): State<AppState>) -> ApiResult<Json<serde_json::Value>> {
+    let path = printing::push_to_slicebear(&st.db, &st.cfg)
+        .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e.to_string()))?;
+    Ok(Json(serde_json::json!({ "ok": true, "path": path })))
 }
 
 async fn valuation_handler(State(st): State<AppState>) -> ApiResult<Json<ValuationReport>> {

@@ -1,6 +1,6 @@
 [package]
 name = "benchbear"
-version = "1.5.0"
+version = "1.8.0"
 authors = ["Aureus K'Tharr"]
 repository = "https://github.com/Aureustaur/BenchBear"
 readme = "README.md"
@@ -30,6 +30,9 @@ serde_json = "1"
 tokio = { version = "1", features = ["full"] }
 toml = "0.8"
 tower-http = { version = "0.6", features = ["cors", "fs"] }
+
+[dev-dependencies]
+tower = { version = "0.5", features = ["util"] }
 
 [profile.release]
 opt-level = 3

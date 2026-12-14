@@ -443,6 +443,174 @@ pub struct Snapshot {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FilamentSpool {
+    pub id: i64,
+    pub name: String,
+    pub material: String,
+    pub color_name: String,
+    pub color_hex: String,
+    pub brand: String,
+    pub diameter_mm: f64,
+    pub full_g: f64,
+    pub remaining_g: f64,
+    pub percent_left: f64,
+    pub price: f64,
+    pub location: String,
+    pub link: String,
+    pub notes: String,
+    pub slicebear_id: String,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UpsertFilamentSpool {
+    #[serde(default)]
+    pub id: Option<i64>,
+    pub name: String,
+    #[serde(default)]
+    pub material: String,
+    #[serde(default)]
+    pub color_name: String,
+    #[serde(default = "default_spool_color")]
+    pub color_hex: String,
+    #[serde(default)]
+    pub brand: String,
+    #[serde(default = "default_filament_mm")]
+    pub diameter_mm: f64,
+    #[serde(default = "default_spool_grams")]
+    pub full_g: f64,
+    #[serde(default = "default_spool_grams")]
+    pub remaining_g: f64,
+    #[serde(default)]
+    pub price: f64,
+    #[serde(default)]
+    pub location: String,
+    #[serde(default)]
+    pub link: String,
+    #[serde(default)]
+    pub notes: String,
+    #[serde(default)]
+    pub slicebear_id: String,
+}
+
+fn default_spool_color() -> String {
+    "#C9CDD4".to_string()
+}
+
+fn default_spool_grams() -> f64 {
+    1000.0
+}
+
+fn default_filament_mm() -> f64 {
+    1.75
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PrintMachine {
+    pub id: i64,
+    pub name: String,
+    pub kinematics: String,
+    pub firmware: String,
+    pub nozzle_mm: f64,
+    pub filament_mm: f64,
+    pub bed_x_mm: f64,
+    pub bed_y_mm: f64,
+    pub bed_z_mm: f64,
+    pub config_path: String,
+    pub slicebear_id: String,
+    pub notes: String,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UpsertPrintMachine {
+    #[serde(default)]
+    pub id: Option<i64>,
+    pub name: String,
+    #[serde(default)]
+    pub kinematics: String,
+    #[serde(default)]
+    pub firmware: String,
+    #[serde(default = "default_nozzle_mm")]
+    pub nozzle_mm: f64,
+    #[serde(default = "default_filament_mm")]
+    pub filament_mm: f64,
+    #[serde(default)]
+    pub bed_x_mm: f64,
+    #[serde(default)]
+    pub bed_y_mm: f64,
+    #[serde(default)]
+    pub bed_z_mm: f64,
+    #[serde(default)]
+    pub config_path: String,
+    #[serde(default)]
+    pub slicebear_id: String,
+    #[serde(default)]
+    pub notes: String,
+}
+
+fn default_nozzle_mm() -> f64 {
+    0.4
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PrintJob {
+    pub id: i64,
+    pub title: String,
+    pub kind: String,
+    pub status: String,
+    pub file_path: String,
+    pub machine_id: Option<i64>,
+    pub machine_name: String,
+    pub spool_id: Option<i64>,
+    pub spool_name: String,
+    pub part_sku: String,
+    pub part_name: String,
+    pub part_projects: String,
+    pub grams_used: f64,
+    pub minutes: i64,
+    pub notes: String,
+    pub stock_deducted: bool,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UpsertPrintJob {
+    #[serde(default)]
+    pub id: Option<i64>,
+    pub title: String,
+    #[serde(default = "default_print_kind")]
+    pub kind: String,
+    #[serde(default = "default_print_status")]
+    pub status: String,
+    #[serde(default)]
+    pub file_path: String,
+    #[serde(default)]
+    pub machine_id: Option<i64>,
+    #[serde(default)]
+    pub spool_id: Option<i64>,
+    #[serde(default)]
+    pub part_sku: String,
+    #[serde(default)]
+    pub grams_used: f64,
+    #[serde(default)]
+    pub minutes: i64,
+    #[serde(default)]
+    pub notes: String,
+}
+
+fn default_print_kind() -> String {
+    "stl".to_string()
+}
+
+fn default_print_status() -> String {
+    "queued".to_string()
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CandidateImage {
     pub url: String,
     pub label: String,

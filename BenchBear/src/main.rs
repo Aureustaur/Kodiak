@@ -4,6 +4,7 @@ mod db;
 mod export;
 mod mcp;
 mod models;
+mod printing;
 mod scrape;
 mod ui;
 mod update;

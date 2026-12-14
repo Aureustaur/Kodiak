@@ -10276,4 +10276,12 @@ window.addEventListener("storage", (e) => {
   }
 });
 
+// Escape closes the project approvals panel, like the other dialogs.
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape" || !state.projectApprovalsOpen) return;
+  e.preventDefault();
+  state.projectApprovalsOpen = false;
+  renderApp();
+});
+
 refreshAllState();

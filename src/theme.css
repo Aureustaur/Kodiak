@@ -2865,3 +2865,19 @@ dialog.kodiak-dialog::backdrop {
   white-space: nowrap;
 }
 
+
+/* Short result line under the task toolbar (approve, revert, export, recap) */
+.task-action-note {
+  margin-block: 0.4rem 0.6rem;
+  padding: 0.4rem 0.6rem;
+  border: 1px solid var(--wiki-border);
+  border-radius: var(--wiki-radius-sm);
+  background: var(--wiki-surface);
+  font-size: 0.82rem;
+  overflow-wrap: anywhere;
+}
+
+.task-action-note.is-error {
+  border-color: var(--status-bad);
+  background: var(--status-bad-soft);
+}
